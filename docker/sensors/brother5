@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Wait for paper using the Brother backend, without starting a scan."""
+
+import ctypes
+import signal
+import sys
+import time
+
+
+def stop_waiting(_signal, _frame):
+    raise SystemExit(1)
+
+
+def main(device):
+    print("scanservts:heartbeat", flush=True)
+    sane = ctypes.CDLL("libsane.so.1")
+    backend = ctypes.CDLL("/usr/lib/x86_64-linux-gnu/sane/libsane-brother5.so.1")
+    sane.sane_init.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_void_p]
+    sane.sane_open.argtypes = [ctypes.c_char_p, ctypes.POINTER(ctypes.c_void_p)]
+    sane.sane_close.argtypes = [ctypes.c_void_p]
+    sane.sane_close.restype = None
+    sane.sane_exit.restype = None
+    paper_present = backend.bssdkwrapper_IsAdfInserted
+    paper_present.argtypes = []
+    paper_present.restype = ctypes.c_bool
+
+    version = ctypes.c_int()
+    status = sane.sane_init(ctypes.byref(version), None)
+    if status:
+        raise RuntimeError(f"SANE initialization failed ({status})")
+    try:
+        handle = ctypes.c_void_p()
+        status = sane.sane_open(device.encode(), ctypes.byref(handle))
+        if status:
+            raise RuntimeError(f"Could not open the scanner ({status})")
+        try:
+            while True:
+                if paper_present():
+                    return 0
+                print("scanservts:heartbeat", flush=True)
+                time.sleep(0.5)
+        finally:
+            sane.sane_close(handle)
+    finally:
+        sane.sane_exit()
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop_waiting)
+    sys.exit(main(sys.argv[1]))

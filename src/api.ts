@@ -1,0 +1,701 @@
+import { join } from "node:path";
+import { zValidator } from "@hono/zod-validator";
+import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { z } from "zod";
+import {
+	type ExportDefaults,
+	exportRequest,
+	fileNameSchema,
+	runWorkflowRequest,
+	scanRequest,
+} from "./api-contracts.js";
+import { detectDocumentCrop } from "./document-crop.js";
+import {
+	importByteLimit,
+	importDocument,
+	renderPdfPages,
+	renderTiffPreview,
+} from "./document-import.js";
+import { exportPages, OcrError } from "./export.js";
+import {
+	canViewExportInline,
+	type ExportOptions,
+	preservesPdfPages,
+} from "./export-format.js";
+import { JobFiles } from "./job-files.js";
+import { ScanJobs } from "./jobs.js";
+import { Library } from "./library.js";
+import { apiDescription, apiReference } from "./openapi.js";
+import { magick, renderPage } from "./page-edit.js";
+import { pageEditSchema } from "./page-edit-types.js";
+import { runPageTool } from "./page-tool.js";
+import { processingRoutes } from "./processing.js";
+import type { Pipeline } from "./processing-contracts.js";
+import type {
+	PageCapture,
+	ScannerDirectory,
+	ScannerOption,
+	ScanSource,
+	SourceOptions,
+} from "./scanner.js";
+import {
+	acceptsOption,
+	applyPreviewResolution,
+	configureScannerOptions,
+	fitsScanArea,
+	type ScannerProfiles,
+} from "./scanner-profiles.js";
+import { WorkbenchFiles } from "./workbench-files.js";
+import {
+	type pageReferenceSchema,
+	renameWorkbench,
+	workbenchInputSchema,
+} from "./workbench-types.js";
+import { runWorkflow, type Workflows } from "./workflows.js";
+
+function fileDisposition(
+	name: string,
+	disposition: "attachment" | "inline" = "attachment",
+) {
+	return `${disposition}; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`)}`;
+}
+
+export function createApi(
+	directory: ScannerDirectory,
+	driver: PageCapture,
+	workflows: Workflows = {},
+	dataDirectory?: string,
+	profiles: ScannerProfiles = [],
+	exportDefaults: ExportDefaults = {},
+	previewDpi = 100,
+	processingAdminToken?: string,
+	serverExportRoots: string[] = [],
+	feedDisconnectTimeoutMs?: number,
+	abandonedFeedRetentionMs?: number,
+) {
+	const jobFiles = dataDirectory
+		? new JobFiles(dataDirectory, abandonedFeedRetentionMs)
+		: undefined;
+	const jobs = new ScanJobs(driver, jobFiles, feedDisconnectTimeoutMs);
+	const workbenches = dataDirectory
+		? new WorkbenchFiles(join(dataDirectory, "workbenches"))
+		: undefined;
+	const library = dataDirectory
+		? new Library(join(dataDirectory, "library"))
+		: undefined;
+	const unavailable = { error: "Scanner backend is unavailable." };
+	const loadedSources = new Map<string, SourceOptions[]>();
+	const listScanners = (refresh = false) =>
+		directory.list(refresh).catch(() => undefined);
+	const sourceCapabilities = (id: string, source?: string) =>
+		directory.capabilities(id, source).catch(() => undefined);
+
+	async function allSourceOptions(id: string) {
+		if (directory.sourceOptions)
+			return directory.sourceOptions(id).catch(() => undefined);
+		const capabilities = await sourceCapabilities(id);
+		if (!capabilities) return;
+		const result: SourceOptions[] = [];
+		for (const source of capabilities.sources) {
+			const settings = await sourceCapabilities(id, source.id);
+			result.push({ ...source, options: settings?.options ?? null });
+		}
+		return result;
+	}
+
+	function exportOptions({
+		searchable,
+		compact,
+		jpegQuality,
+		paper,
+	}: Pipeline["options"]): ExportOptions {
+		return {
+			searchable: searchable ?? exportDefaults.searchable,
+			compact: compact ?? exportDefaults.compact,
+			jpegQuality:
+				jpegQuality === null
+					? undefined
+					: (jpegQuality ?? exportDefaults.jpegQuality),
+			paper: paper ?? exportDefaults.paper,
+		};
+	}
+
+	async function renderExportInput(
+		pages: (typeof pageReferenceSchema)["_output"][],
+		format: Pipeline["format"],
+		options: ExportOptions,
+	) {
+		const captures = [];
+		const originals = new Map<string, Uint8Array | undefined>();
+		const preservePdf = format === "pdf" && preservesPdfPages(options);
+		for (const { jobId, index, edit } of pages) {
+			const page = await jobs.page(jobId, index);
+			if (!page) return;
+			const rotationOnly =
+				!edit ||
+				(edit.angle % 90 === 0 &&
+					!edit.deskew &&
+					!edit.mirror &&
+					!edit.flip &&
+					!edit.crop &&
+					!edit.perspective &&
+					(!edit.filter || edit.filter === "none"));
+			if (preservePdf && rotationOnly && !originals.has(jobId))
+				originals.set(jobId, await jobs.importedPdf(jobId));
+			const bytes =
+				preservePdf && rotationOnly ? originals.get(jobId) : undefined;
+			captures.push(
+				bytes
+					? { ...page, pdf: { bytes, index, rotation: edit?.angle } }
+					: edit
+						? await renderPage(page, edit)
+						: page,
+			);
+		}
+		return captures;
+	}
+
+	return new Hono()
+		.route(
+			"/api/processing",
+			processingRoutes({
+				dataDirectory,
+				adminToken: processingAdminToken,
+				serverExportRoots,
+				workflows,
+				library,
+				render: ({ pages, pipeline }) =>
+					renderExportInput(
+						pages,
+						pipeline.format,
+						exportOptions(pipeline.options),
+					),
+				optionsFor: exportOptions,
+				disposition: fileDisposition,
+			}),
+		)
+		.get("/api-docs", async (c) => c.html(await apiReference()))
+		.get("/openapi.json", (c) => c.json(apiDescription, 200))
+		.get("/api/library", async (c) =>
+			c.json((await library?.list()) ?? [], 200),
+		)
+		.get(
+			"/api/library/:id",
+			zValidator("query", z.object({ view: z.literal("inline").optional() })),
+			async (c) => {
+				const file = await library?.read(c.req.param("id"));
+				if (!file) return c.json({ error: "File not found." }, 404);
+				const inline =
+					c.req.valid("query").view === "inline" &&
+					canViewExportInline(file.type);
+				return new Response(new Uint8Array(file.bytes), {
+					headers: {
+						"Content-Type": file.type,
+						"Content-Disposition": fileDisposition(
+							file.name,
+							inline ? "inline" : "attachment",
+						),
+						"X-Content-Type-Options": "nosniff",
+						"Cache-Control": "private, no-store",
+					},
+				});
+			},
+		)
+		.get(
+			"/api/library/:id/preview",
+			zValidator(
+				"query",
+				z.object({
+					page: z.coerce.number().int().min(1).max(10_000).optional(),
+					size: z.literal("thumbnail").optional(),
+				}),
+			),
+			async (c) => {
+				const file = await library?.read(c.req.param("id"));
+				if (!file) return c.json({ error: "File not found." }, 404);
+				if (file.type.startsWith("text/plain")) {
+					return c.text(file.bytes.subarray(0, 65536).toString("utf8"), 200, {
+						"X-Content-Type-Options": "nosniff",
+					});
+				}
+				try {
+					const size = c.req.valid("query").size === "thumbnail" ? 160 : 800;
+					if (file.type === "application/pdf") {
+						const { pages, pageCount } = await renderPdfPages(
+							file.bytes,
+							c.req.valid("query").page ?? 1,
+							size,
+						);
+						return new Response(new Uint8Array(pages[0].bytes), {
+							headers: {
+								"Content-Type": "image/png",
+								"X-Content-Type-Options": "nosniff",
+								...(pageCount ? { "X-Page-Count": String(pageCount) } : {}),
+							},
+						});
+					}
+					if (file.type === "image/tiff") {
+						const { bytes, pageCount } = await renderTiffPreview(
+							file.bytes,
+							c.req.valid("query").page ?? 1,
+							size,
+						);
+						return new Response(new Uint8Array(bytes), {
+							headers: {
+								"Content-Type": "image/png",
+								"X-Content-Type-Options": "nosniff",
+								"X-Page-Count": String(pageCount),
+							},
+						});
+					}
+					const format = {
+						"image/png": "png",
+						"image/jpeg": "jpeg",
+					}[file.type];
+					const bytes = format
+						? await runPageTool("magick", file.bytes, [
+								`${format}:-[0]`,
+								"-thumbnail",
+								`${size}x${size}>`,
+								"png:-",
+							])
+						: undefined;
+					if (!bytes) return c.json({ error: "Preview unavailable." }, 415);
+					return new Response(new Uint8Array(bytes), {
+						headers: {
+							"Content-Type": "image/png",
+							"X-Content-Type-Options": "nosniff",
+						},
+					});
+				} catch (error) {
+					if (error instanceof RangeError)
+						return c.json({ error: "Preview page not found." }, 404);
+					return c.json({ error: "Could not render preview." }, 422);
+				}
+			},
+		)
+
+		.patch(
+			"/api/library/:id",
+			zValidator("json", z.object({ name: fileNameSchema })),
+			async (c) => {
+				const file = await library?.rename(
+					c.req.param("id"),
+					c.req.valid("json").name,
+				);
+				return file
+					? c.json(file, 200)
+					: c.json({ error: "File not found." }, 404);
+			},
+		)
+		.delete("/api/library/:id", async (c) => {
+			return (await library?.delete(c.req.param("id")))
+				? c.body(null, 204)
+				: c.json({ error: "File not found." }, 404);
+		})
+		.post(
+			"/api/library/:id/workflow",
+			zValidator("json", runWorkflowRequest),
+			async (c) => {
+				const { workflowId } = c.req.valid("json");
+				if (!Object.hasOwn(workflows, workflowId))
+					return c.json({ error: "Workflow not found" }, 404);
+				const file = await library?.read(c.req.param("id"));
+				if (!file) return c.json({ error: "File not found." }, 404);
+				try {
+					await runWorkflow(workflows[workflowId], file);
+					return c.json({ saved: true }, 200);
+				} catch {
+					return c.json({ error: "Export workflow failed" }, 502);
+				}
+			},
+		)
+
+		.post("/api/library/:id/import", async (c) => {
+			const file = await library?.read(c.req.param("id"));
+			if (!file) return c.json({ error: "File not found." }, 404);
+			try {
+				if (file.size > importByteLimit) throw new Error("File too large");
+				return c.json(
+					await jobs.addImported(await importDocument(file.bytes)),
+					201,
+				);
+			} catch {
+				return c.json(
+					{ error: "Could not open this file in the editor." },
+					422,
+				);
+			}
+		})
+
+		.get("/api/workbenches", async (c) =>
+			c.json((await workbenches?.list()) ?? [], 200),
+		)
+		.post(
+			"/api/workbenches",
+			zValidator("json", workbenchInputSchema),
+			async (c) => {
+				if (!workbenches || !jobFiles)
+					return c.json({ error: "Workbench storage is unavailable." }, 503);
+				const input = c.req.valid("json");
+				for (const { jobId, index } of input.pages) {
+					if (!(await jobs.page(jobId, index)))
+						return c.json({ error: "Workbench page not found." }, 404);
+				}
+				for (const id of new Set(input.pages.map(({ jobId }) => jobId))) {
+					if (!(await jobFiles.retain(id, true)))
+						return c.json({ error: "Workbench page not found." }, 404);
+				}
+				const saved = await workbenches.save(input);
+				return c.json(
+					{
+						id: saved.id,
+						name: saved.name,
+						savedAt: saved.savedAt,
+						pageCount: saved.pages.length,
+					},
+					201,
+				);
+			},
+		)
+		.get("/api/workbenches/:id", async (c) => {
+			const saved = await workbenches?.load(c.req.param("id"));
+			return saved
+				? c.json(saved, 200)
+				: c.json({ error: "Workbench not found." }, 404);
+		})
+
+		.patch(
+			"/api/workbenches/:id",
+			zValidator("json", renameWorkbench),
+			async (c) => {
+				const saved = await workbenches?.rename(
+					c.req.param("id"),
+					c.req.valid("json").name,
+				);
+				return saved
+					? c.json(saved, 200)
+					: c.json({ error: "Workbench not found." }, 404);
+			},
+		)
+
+		.delete("/api/workbenches/:id", async (c) =>
+			(await workbenches?.delete(c.req.param("id")))
+				? c.body(null, 204)
+				: c.json({ error: "Workbench not found." }, 404),
+		)
+
+		.post(
+			"/api/imports",
+			bodyLimit({
+				maxSize: importByteLimit,
+				onError: (c) => c.json({ error: "Document exceeds 32 MiB." }, 413),
+			}),
+			async (c) => {
+				let pages: Awaited<ReturnType<typeof importDocument>>;
+				try {
+					pages = await importDocument(Buffer.from(await c.req.arrayBuffer()));
+				} catch {
+					return c.json(
+						{
+							error:
+								"Could not import document. Use a supported image, PDF, or image ZIP with up to 100 pages.",
+						},
+						422,
+					);
+				}
+				const imported = await jobs.addImported(pages);
+				return c.json(imported, 201);
+			},
+		)
+
+		.get("/api/export-defaults", (c) => c.json(exportDefaults, 200))
+		.get("/api/workflows", (c) =>
+			c.json(
+				Object.entries(workflows).map(([id, { label }]) => ({ id, label })),
+				200,
+			),
+		)
+		.get("/api/scanners", async (c) => {
+			const scanners = await listScanners(true);
+			if (!scanners) return c.json(unavailable, 503);
+			const available = new Set(scanners.map(({ id }) => id));
+			for (const id of loadedSources.keys()) {
+				if (!available.has(id)) loadedSources.delete(id);
+			}
+			return c.json(scanners, 200);
+		})
+		.get("/api/scanners/:id/source-options", async (c) => {
+			const id = c.req.param("id");
+			const scanners = await listScanners();
+			if (!scanners) return c.json(unavailable, 503);
+			if (!scanners.some((scanner) => scanner.id === id)) {
+				loadedSources.delete(id);
+				return c.json({ error: "Scanner not found" }, 404);
+			}
+			const sources = await allSourceOptions(id);
+			if (!sources) {
+				loadedSources.delete(id);
+				return c.json(unavailable, 503);
+			}
+			loadedSources.set(id, sources);
+			return c.json(
+				sources.map((source) => ({
+					...source,
+					options: source.options
+						? configureScannerOptions(source.options, profiles, id, source.id)
+								.options
+						: null,
+				})),
+				200,
+			);
+		})
+		.get(
+			"/api/scanners/:id/capabilities",
+			zValidator("query", z.object({ source: z.string().optional() })),
+			async (c) => {
+				const id = c.req.param("id");
+				const scanners = await listScanners();
+				if (!scanners) return c.json(unavailable, 503);
+				if (!scanners.some((scanner) => scanner.id === id)) {
+					return c.json({ error: "Scanner not found" }, 404);
+				}
+				const source = c.req.valid("query").source;
+				const capabilities = await sourceCapabilities(id, source);
+				if (!capabilities) return c.json(unavailable, 503);
+				const { sources, options } = capabilities;
+				return c.json(
+					{
+						sources,
+						options: configureScannerOptions(options, profiles, id, source)
+							.options,
+					},
+					200,
+				);
+			},
+		)
+		.get("/api/scans/active", (c) => c.json(jobs.activeScans(), 200))
+		.post("/api/scans", zValidator("json", scanRequest), async (c) => {
+			const request = c.req.valid("json");
+			const cached = loadedSources.get(request.scannerId);
+			let options: ScannerOption[];
+			let source: ScanSource | undefined;
+			if (cached) {
+				const cachedSource = cached.find(({ id }) => id === request.sourceId);
+				if (!cachedSource) return c.json({ error: "Invalid source" }, 400);
+				if (!cachedSource.options) return c.json(unavailable, 503);
+				source = cachedSource;
+				options = cachedSource.options;
+			} else {
+				const scanners = await listScanners();
+				if (!scanners) return c.json(unavailable, 503);
+				if (!scanners.some(({ id }) => id === request.scannerId))
+					return c.json({ error: "Scanner not found" }, 404);
+				const capabilities = await sourceCapabilities(
+					request.scannerId,
+					request.sourceId,
+				);
+				if (!capabilities) return c.json(unavailable, 503);
+				source = capabilities.sources.find(({ id }) => id === request.sourceId);
+				if (!source) return c.json({ error: "Invalid source" }, 400);
+				options = capabilities.options;
+			}
+			const configured = configureScannerOptions(
+				options,
+				profiles,
+				request.scannerId,
+				request.sourceId,
+			);
+			const values = { ...configured.defaults, ...request.options };
+			for (const [id, value] of Object.entries(values)) {
+				if (
+					!acceptsOption(
+						configured.options.find((option) => option.id === id),
+						value,
+					)
+				) {
+					return c.json({ error: `Invalid option: ${id}` }, 400);
+				}
+			}
+			if (!fitsScanArea(configured.options, values)) {
+				return c.json(
+					{ error: "Scan area exceeds this source’s dimensions." },
+					400,
+				);
+			}
+			if (
+				options.some(
+					(option) => option.id === "--preview" && option.kind === "boolean",
+				)
+			) {
+				values["--preview"] = request.mode === "preview";
+			}
+			if (request.mode === "preview")
+				applyPreviewResolution(configured.options, values, previewDpi);
+			const waitForPaper =
+				request.mode === "continuous" && (source.feeder || source.duplex)
+					? await driver.paperSensor?.(request.scannerId)
+					: undefined;
+			if (request.mode === "continuous" && !waitForPaper)
+				return c.json(
+					{ error: "Continuous scan requires a feeder with a paper sensor." },
+					400,
+				);
+			const job = jobs.start({ ...request, options: values }, waitForPaper);
+			return job ? c.json(job, 202) : c.json({ error: "Scanner is busy" }, 409);
+		})
+		.get("/api/jobs/:id", async (c) => {
+			const id = c.req.param("id");
+			const job = await jobs.status(id, true);
+			if (job) return c.json(job, 200, { "Cache-Control": "no-store" });
+			if (await jobFiles?.wasExpired(id))
+				return c.json({ error: "Abandoned scan pages expired." }, 410);
+			return c.json({ error: "Scan not found" }, 404);
+		})
+		.post("/api/jobs/:id/cancel", async (c) => {
+			const job = await jobs.cancel(c.req.param("id"));
+			return job ? c.json(job, 200) : c.json({ error: "Scan not found" }, 404);
+		})
+		.post(
+			"/api/jobs/:id/pages/:index/auto-crop",
+			zValidator("json", pageEditSchema),
+			async (c) => {
+				const page = await jobs.page(
+					c.req.param("id"),
+					Number(c.req.param("index")),
+				);
+				if (!page) return c.json({ error: "Page not found" }, 404);
+				try {
+					return c.json(
+						{
+							crop:
+								(await detectDocumentCrop(page, c.req.valid("json"))) ?? null,
+						},
+						200,
+					);
+				} catch {
+					return c.json(
+						{ error: "Could not detect a document boundary." },
+						500,
+					);
+				}
+			},
+		)
+
+		.post(
+			"/api/jobs/:id/pages/:index/edit",
+			zValidator("json", pageEditSchema),
+			async (c) => {
+				const page = await jobs.page(
+					c.req.param("id"),
+					Number(c.req.param("index")),
+				);
+				if (!page) return c.json({ error: "Page not found" }, 404);
+				try {
+					const result = await renderPage(page, c.req.valid("json"));
+					return new Response(new Uint8Array(result.bytes), {
+						headers: { "Content-Type": result.contentType },
+					});
+				} catch {
+					return c.json({ error: "Could not render page edits." }, 500);
+				}
+			},
+		)
+		.post("/api/exports", zValidator("json", exportRequest), async (c) => {
+			const {
+				format,
+				pages,
+				workflowId,
+				searchable,
+				compact,
+				jpegQuality,
+				paper,
+				saveToLibrary,
+				baseName,
+			} = c.req.valid("json");
+			const workflow =
+				workflowId && Object.hasOwn(workflows, workflowId)
+					? workflows[workflowId]
+					: undefined;
+			if (saveToLibrary && !library)
+				return c.json({ error: "File storage is unavailable." }, 503);
+			if (saveToLibrary && workflowId)
+				return c.json({ error: "Choose one export destination." }, 400);
+			if (workflowId && !workflow)
+				return c.json({ error: "Workflow not found" }, 404);
+			const options = exportOptions({
+				searchable,
+				compact,
+				jpegQuality,
+				paper,
+			});
+			const captures = await renderExportInput(pages, format, options);
+			if (!captures) return c.json({ error: "Page not found" }, 404);
+			const result = await exportPages(captures, format, options).catch(
+				(error: unknown) => {
+					if (error instanceof OcrError) return error;
+					throw error;
+				},
+			);
+			if (result instanceof OcrError)
+				return c.json({ error: result.message }, 503);
+			if (baseName)
+				result.name =
+					baseName + result.name.slice(result.name.lastIndexOf("."));
+			if (saveToLibrary && library)
+				return c.json(await library.save(result), 201);
+			if (workflow) {
+				try {
+					await runWorkflow(workflow, result);
+					return c.json({ saved: true }, 200);
+				} catch {
+					return c.json({ error: "Export workflow failed" }, 502);
+				}
+			}
+			return new Response(new Uint8Array(result.bytes), {
+				headers: {
+					"Content-Type": result.type,
+					"Content-Disposition": baseName
+						? fileDisposition(result.name)
+						: `attachment; filename="${result.name}"`,
+				},
+			});
+		})
+		.get(
+			"/api/jobs/:id/pages/:index",
+			zValidator(
+				"query",
+				z.object({ size: z.literal("thumbnail").optional() }),
+			),
+			async (c) => {
+				const page = await jobs.page(
+					c.req.param("id"),
+					Number(c.req.param("index")),
+				);
+				if (!page) return c.json({ error: "Page not found" }, 404);
+				if (c.req.valid("query").size === "thumbnail") {
+					try {
+						const bytes = await magick(page.bytes, [
+							"-thumbnail",
+							"160x160>",
+							"png:-",
+						]);
+						return new Response(new Uint8Array(bytes), {
+							headers: {
+								"Content-Type": page.contentType,
+								"Cache-Control": "private, max-age=3600",
+							},
+						});
+					} catch {
+						return c.json({ error: "Could not render thumbnail." }, 422);
+					}
+				}
+				return new Response(new Uint8Array(page.bytes), {
+					headers: { "Content-Type": page.contentType },
+				});
+			},
+		);
+}
+
+export type Api = ReturnType<typeof createApi>;

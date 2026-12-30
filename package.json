@@ -1,0 +1,62 @@
+{
+	"name": "scanservts",
+	"private": true,
+	"type": "module",
+	"description": "Scan, edit, and export documents from a browser using SANE or a demo scanner.",
+	"author": "J. Poessl <j@poessl.dev>",
+	"license": "GPL-3.0-only",
+	"homepage": "https://github.com/poessl/scanservts",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/poessl/scanservts.git"
+	},
+	"bugs": {
+		"url": "https://github.com/poessl/scanservts/issues"
+	},
+	"scripts": {
+		"dev": "rsbuild dev --port 5173",
+		"dev:api": "tsc --noEmit false --outDir dist/check && node dist/check/src/server.js",
+		"build": "rsbuild build",
+		"lint": "biome check src tests e2e *.ts package.json",
+		"typecheck": "tsc --noEmit",
+		"test:e2e": "playwright test",
+		"test": "rstest run --include \"tests/**/*.test.ts\"",
+		"test:coverage": "rstest run --include \"tests/**/*.test.ts\" --coverage.enabled"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^2.6.12",
+		"@playwright/test": "^1.66.1",
+		"@rsbuild/core": "^2.3.10",
+		"@rsbuild/plugin-react": "^2.1.1",
+		"@rsbuild/plugin-tailwindcss": "^2.0.5",
+		"@rstest/core": "^1.0.0",
+		"@rstest/coverage-istanbul": "^1.0.0",
+		"@types/node": "^26.6.12",
+		"@types/react": "^19.3.4",
+		"@types/react-dom": "^19.3.0",
+		"pdfjs-dist": "^6.5.438",
+		"tailwindcss": "^4.3.5",
+		"typescript": "^7.1.2"
+	},
+	"packageManager": "pnpm@10.32.1+sha512.a706938f0e89ac1456b6563eab4edf1d1faf3368d1191fc5c59790e96dc918e4456ab2e67d613de1043d2e8c81f87303e6b40d4ffeca9df15ef1ad567348f2be",
+	"dependencies": {
+		"@dnd-kit/core": "^6.3.1",
+		"@dnd-kit/sortable": "^10.0.0",
+		"@hono/node-server": "^2.2.0",
+		"@hono/zod-validator": "^0.9.3",
+		"@jsonforms/core": "3.9.0",
+		"@jsonforms/react": "3.9.0",
+		"@jsonforms/vanilla-renderers": "3.9.0",
+		"cropperjs": "^2.3.1",
+		"fflate": "^0.8.4",
+		"hono": "^5.0.6",
+		"i18next": "^27.2.17",
+		"lucide-react": "^1.96.0",
+		"pdf-lib": "^1.17.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"react-i18next": "^18.0.5",
+		"yaml": "^2.9.1",
+		"zod": "^4.6.7"
+	}
+}

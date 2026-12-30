@@ -1,0 +1,5 @@
+/.github/CODEOWNERS @poessl
+/.github/workflows/ @poessl
+/Dockerfile @poessl
+/scripts/publish-release.sh @poessl
+/scripts/source-archive.sh @poessl

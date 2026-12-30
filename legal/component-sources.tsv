@@ -1,0 +1,14 @@
+file	url	sha256
+brotli-3499acb.tar.gz	https://codeload.github.com/google/brotli/tar.gz/3499acbb7ac7818c1b929a8c9c5c5f8a634751da	6b534694273ba24623c97bf47330e34101257ecc0157378d6e443f9c6b3af124
+liberation-fonts-1.07.4.tar.gz	https://deb.debian.org/debian/pool/main/f/fonts-liberation/fonts-liberation_1.07.4.orig.tar.gz	ad98b7498dc2992f7f0868f79b65ce4a720a3acdb63ab3f1f1cb6881117a5406
+openjpeg-8314119.tar.gz	https://codeload.github.com/uclouvain/openjpeg/tar.gz/8314119b067c0fc77834731168daaebd379fdb12	e723e8babb2188e8743308842bb1bfc9809f0375cd964cfeac2fb17285094321
+pdfium-bb1f9f7.tar.gz	https://codeload.github.com/chromium/pdfium/tar.gz/bb1f9f71e7b15afdd5937adf8cfe5807522b882f	58098e1d4c63647c7bd8292b5f204bd0b633f8f4c9d4db6bc372445397371342
+pdfjs-jbig2-wrapper-d11108f.tar.gz	https://codeload.github.com/mozilla/pdf.js.jbig2/tar.gz/d11108f08f8a979b3ff9cbc209783ab05927c37b	1a3abc97b500bf5cb689500bd5d1ed0c3e715523dfbd0dab940b893629eb2ebd
+pdfjs-openjpeg-wrapper-d5f16ba.tar.gz	https://codeload.github.com/mozilla/pdf.js.openjpeg/tar.gz/d5f16ba380391d4e32b51834e2e0afa796e402d8	827857b130907fc15e60f7bb5a0840998aee5b48d4039e9bb6b17c01dc6bc73d
+pdfjs-qcms-wrapper-2ae4ee7.tar.gz	https://codeload.github.com/mozilla/pdf.js.qcms/tar.gz/2ae4ee72334782928210ba4050e3e77d9b2d35be	c0ca3cb21a8411009138e51992553de26c8df22ee10392e189d5dc9d91e3b27c
+pdfjs-quickjs-wrapper-b62f7cd.tar.gz	https://codeload.github.com/mozilla/pdf.js.quickjs/tar.gz/b62f7cd527363ca2c1fe7467f274bc9acbf78c24	4ed2156f95e3b4837383d2ef438558fcbf5b251a447767d663e5bda327e21d1f
+qcms-0.3.0.crate	https://static.crates.io/crates/qcms/qcms-0.3.0.crate	edecfcd5d755a5e5d98e24cf43113e7cdaec5a070edd0f6b250c03a573da30fa
+quickjs-3d5e064.tar.gz	https://codeload.github.com/bellard/quickjs/tar.gz/3d5e064e9dd67c70f7962836505a7fa067bf0a4e	afccd11533e21a4e49af43e6909fc7236ed0b92f25e01e1061ceb0b47e15e05d
+rust-1.97.1-source.tar.gz	https://codeload.github.com/rust-lang/rust/tar.gz/8bab26f4f68e0e26f0bb7960be334d5b520ea452	e1f77c13216e69d5381cc628e13dde9aac5a27c6cc22f18165c457a2fd120a20
+standard-fonts-1.0.0-source.tar.gz	https://codeload.github.com/Hopding/standard-fonts/tar.gz/41a6440267de5456042c7bcbac5ec65065e2ef69	182feb39e334f2ec48e34909a391a4376365bac11fc307a1ae1dcff4979c2e91
+wasm-bindgen-0.2.126.crate	https://static.crates.io/crates/wasm-bindgen/wasm-bindgen-0.2.126.crate	4b067c0c11094aef6b7a801c1e34a26affafdf3d051dba08456b868789aaf9a4
