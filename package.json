@@ -2,7 +2,7 @@
 	"name": "scanservts",
 	"private": true,
 	"type": "module",
-	"description": "Scan, edit, and export documents from a browser using SANE or a demo scanner.",
+	"description": "Scan, edit, and export documents from a browser using SANE.",
 	"author": "J. Poessl <j@poessl.dev>",
 	"license": "GPL-3.0-only",
 	"homepage": "https://github.com/poessl/scanservts",
