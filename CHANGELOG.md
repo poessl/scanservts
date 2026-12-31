@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.0.2
+
+Pull this version with `docker pull ghcr.io/poessl/scanservts:v0.0.2`.
+
+### CI
+
+- A version bump on main triggers tagging and publication after CI passes.
+
+### Documentation
+
+- Simplify the Docker Compose quick start with a single example covering scanner setup and browser-based step administration.
+- Show desktop and phone workbench screenshots and document how to regenerate them for a release.
+- Split configuration and everyday use into dedicated guides, with examples for custom output formats and export destinations.
+
+### Fixed
+
+- GitHub release runs no longer create deployment records.
+
 ## v0.0.1
 
 First public release of scanservts, a browser-based document scanning workbench.
