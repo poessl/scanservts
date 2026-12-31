@@ -28,5 +28,6 @@ commit_parsers = [
   { message = "^perf", group = "Performance" },
   { message = "^revert", group = "Reverted" },
   { message = "^docs", group = "Documentation" },
+  { message = "^ci[(!:]", group = "CI" },
   { message = "^refactor", group = "Changed" },
 ]

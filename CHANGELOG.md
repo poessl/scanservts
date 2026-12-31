@@ -4,7 +4,7 @@
 
 Pull this version with `docker pull ghcr.io/poessl/scanservts:v0.0.2`.
 
-### Release process
+### CI
 
 - A version bump on main triggers tagging and publication after CI passes.
 
