@@ -1,0 +1,79 @@
+name: Tag release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: release-tagging
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Validate release candidate
+        id: candidate
+        shell: bash
+        env:
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          git merge-base --is-ancestor "$REVISION" refs/remotes/origin/main
+
+          version=$(node -p 'require("./package.json").version ?? ""')
+          previous=$(git show HEAD^:package.json | node -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).version ?? ""')
+          if [ -z "$version" ] || [ "$version" = "$previous" ]; then
+            echo "No package version bump."
+            exit 0
+          fi
+
+          tag="v$version"
+          node scripts/release-notes.mjs "$tag"
+          if [ -n "$previous" ]; then
+            node scripts/release-notes.mjs "v$previous" --older-than "$tag"
+          fi
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$REVISION"
+            git rev-parse --verify "refs/tags/$tag^{tag}"
+            echo "$tag already points to the verified commit."
+            exit 0
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Get release tagger token
+        if: steps.candidate.outputs.tag != ''
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Push annotated release tag
+        if: steps.candidate.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.candidate.outputs.tag }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git -c user.name='scanservts-release[bot]' \
+            -c user.email='scanservts-release[bot]@users.noreply.github.com' \
+            tag -a "$TAG" -m "Release $TAG" "$REVISION"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            -c push.followTags=false push origin "refs/tags/$TAG:refs/tags/$TAG"

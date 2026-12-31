@@ -4,6 +4,10 @@
 
 Pull this version with `docker pull ghcr.io/poessl/scanservts:v0.0.2`.
 
+### Release process
+
+- A version bump on main triggers tagging and publication after CI passes.
+
 ### Documentation
 
 - Simplify the Docker Compose quick start with a single example covering scanner setup and browser-based step administration.

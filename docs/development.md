@@ -54,9 +54,9 @@ squash merging. CI runs application checks and reports dependency vulnerabilitie
 
 ## Releasing
 
-Prepare the version, changelog, and screenshots in a single release PR. Tag
-the merged commit after its push CI passes, then verify the published image
-and source archive.
+Prepare the version, changelog, and screenshots in a single release PR.
+Successful push CI on the merge commit starts automatic tagging and
+publication. Then verify the published image and source archive.
 
 ### Prepare the version and changelog
 
@@ -119,28 +119,24 @@ cp test-results/workbench-screenshots/phone/split.png docs/scan-workbench-mobile
 Check the desktop image in the [README](../README.md) and the phone image
 linked from the [user guide](user-guide.md). Stop the demo server when finished.
 
-### Merge and tag the release candidate
+### Merge the release candidate
 
 Open a release preparation PR to `main` with the version changes, changelog
 entry, and refreshed screenshots. Use a title such as
-`chore(release): prepare v0.0.2`. Wait for the required PR checks and squash
-merge. Wait for successful push CI on the resulting `main` commit. Annotate
-that exact commit and push the tag.
+`chore(release): prepare v0.0.2`. Once the required PR checks pass, squash
+merge it when you are ready to release.
 
-```sh
-git fetch origin main
-revision=$(git rev-parse origin/main)
-gh run list --workflow ci.yml --branch main --event push --commit "$revision"
-```
+The **Tag release** workflow runs after push CI passes on `main`. It checks
+that the verified commit increases the package version and has a changelog
+entry for that version. It then pushes an annotated tag on that exact commit.
+The tag starts the **Release** workflow. Regular commits with no version
+bump do not create tags.
 
-After confirming CI passed for the release PR's squash commit, use the same
-`revision` and `version` values to tag it and find the release run.
-
-```sh
-git tag -a "$version" "$revision" -m "Release $version"
-git push origin "refs/tags/$version"
-gh run list --workflow release.yml --commit "$revision"
-```
+Automatic tagging uses the repository-specific release GitHub App. The
+`release-tagging` environment is limited to `main` and supplies
+`RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`. The app can bypass
+the **Release tag creation** ruleset, while tag updates and deletions
+remain blocked.
 
 ### Verify the release artifacts
 
