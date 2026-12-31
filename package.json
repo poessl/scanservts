@@ -1,5 +1,6 @@
 {
 	"name": "scanservts",
+	"version": "0.0.2",
 	"private": true,
 	"type": "module",
 	"description": "Scan, edit, and export documents from a browser using SANE.",

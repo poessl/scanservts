@@ -1,6 +1,12 @@
 [changelog]
 body = """
+{% if version %}
 ## {{ version }}
+
+Pull this version with `docker pull ghcr.io/poessl/scanservts:{{ version }}`.
+{% else %}
+## Unreleased
+{% endif -%}
 {% for group, commits in commits | group_by(attribute="group") %}
 ### {{ group }}
 {% for commit in commits %}
