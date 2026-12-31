@@ -61,6 +61,8 @@ services:
       - "127.0.0.1:3010:3000"
     volumes:
       - scanservts-data:/app/data/jobs
+      # Uncomment with SCANSERVTS_SERVER_EXPORT_ROOTS to mount a writable export folder.
+      # - ./exports:/exports
 
     # Brother brscan4 and brscan5 require AMD64.
     # platform: linux/amd64
@@ -74,6 +76,9 @@ services:
       # For brscan5, replace the model and IP. For brscan4, use BRSCAN4_MODEL and BRSCAN4_IP.
       # BRSCAN5_MODEL: MFC-L2800DW
       # BRSCAN5_IP: 192.0.2.10
+
+      # Allow Save to server folder to write to these mounted container paths.
+      # SCANSERVTS_SERVER_EXPORT_ROOTS: '["/exports"]'
 
       # Set a strong secret in .env to enable browser editing of steps.
       # Enter it under Processing → Steps → Admin token.
