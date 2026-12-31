@@ -55,7 +55,7 @@ named volume keeps scans, projects, saved files, workflows, and custom steps.
 ```yaml
 services:
   scanservts:
-    image: ghcr.io/poessl/scanservts:v0.0.1
+    image: ghcr.io/poessl/scanservts:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:3010:3000"
