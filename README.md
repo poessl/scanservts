@@ -9,42 +9,44 @@
 - Reuse processing workflows and open scan settings from a bookmark or NFC tag.
 - Use the workbench on desktop or phone in English or German and install it from a supported browser.
 
+## About
+
+> [!WARNING]
+> scanservts was developed with substantial assistance from AI coding tools and
+> is provided as is. Verify compatibility and output on your equipment before
+> relying on it for important documents.
+>
+> If you like the project, leave a GitHub star so I can call funding my slow obsolescence at the hands of lake-emptying LLMs a strategy.
+
+[Hardware verification](PARITY.md)
+
+The project was inspired by Sam Strachan and the contributors to
+[scanservjs](https://github.com/sbs20/scanservjs) and Markus Gutschke’s
+[community fork](https://github.com/gutschke/scanservjs).
+
+The project is licensed under [GNU GPL v3 only](LICENSE).
+[Third-party software and notices](THIRD-PARTY.md)
+
+[Quick start](#quick-start) · [User guide](#user-guide) · [Configuration](#configuration) · [Releaser](#releaser) · [Contributor](#contributor)
+
 ## Quick start
 
-Run scanservts on a Linux AMD64 or ARM64 Docker host. The image uses SANE.
-Check [scanner drivers](#scanner-drivers) before starting if your device
-needs USB access, network configuration, or an optional driver.
-
-```sh
-docker volume create scanservts-data
-docker run -d --name scanservts --restart unless-stopped \
-  -p 127.0.0.1:3010:3000 \
-  -v scanservts-data:/app/data/jobs \
-  "${SCANSERVTS_IMAGE:-ghcr.io/poessl/scanservts:v0.0.1}"
+```yaml
+services:
+  scanservts:
+    image: ghcr.io/poessl/scanservts:v0.0.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3010:3000"
+    volumes:
+      - scanservts-data:/app/data/jobs
+volumes:
+  scanservts-data:
 ```
-
-Check connected scanners with `docker exec -u node scanservts scanimage -L`.
-Open [http://127.0.0.1:3010/](http://127.0.0.1:3010/), choose a scanner and
-source, then select **Scan** or **Scan batch**. See [Compose](#compose) for
-a deployment file.
-
-The named volume retains originals, projects, saved files, and workflows.
-Run one app process per data directory. Use `docker stop scanservts` and
-`docker start scanservts` to stop and resume the same container. To recreate
-it with new flags, remove the stopped container and reuse the volume.
-
-Keep the loopback binding for local use. The app has no general user
-authentication. Anyone who can reach the app can operate the scanner and see
-shared documents. For remote access, put it behind an authenticated HTTPS
-reverse proxy on a trusted network.
-
-[User guide](#user-guide) · [Configuration](#configuration) · [Releaser](#releaser) · [Contributor](#contributor) · [About](#about)
 
 ## User guide
 
 ### Scan and edit
-
-[Phone layout with stacked scan and page controls](docs/scan-workbench-mobile.png)
 
 [Phone layout with stacked scan and page controls](docs/scan-workbench-mobile.png)
 
@@ -152,31 +154,16 @@ The running server publishes the integration contract at `/openapi.json`. The bu
 
 ## Configuration
 
-### Compose
-
-Save this as `compose.yaml` in your deployment directory.
-
-```yaml
-services:
-  scanservts:
-    image: ${SCANSERVTS_IMAGE:-ghcr.io/poessl/scanservts:v0.0.1}
-    restart: unless-stopped
-    ports:
-      - "127.0.0.1:3010:3000"
-    volumes:
-      - scanservts-data:/app/data/jobs
-volumes:
-  scanservts-data:
-    external: true
-    name: scanservts-data
-```
-
-Run `docker volume create scanservts-data` if you have not created that volume.
-Stop the direct Docker container before running `docker compose up -d --wait`.
-Both examples use the same port and volume. Run `docker compose down` to stop
-Compose while keeping the volume.
-
 ### Runtime and storage
+
+The image supports Linux AMD64 and ARM64. The example serves the workbench at
+[http://127.0.0.1:3010/](http://127.0.0.1:3010/). The named volume retains originals,
+projects, saved files, and workflows. Run one app process per data directory.
+
+The app has no general user authentication. Anyone with access can operate
+the scanner and view shared documents. Keep the loopback binding for local
+use. For remote access, use an authenticated HTTPS reverse proxy on a trusted
+network.
 
 The server listens on container port 3000. If you set `PORT`, update the
 container side of the port mapping. Docker health follows that port and checks
@@ -193,29 +180,35 @@ The Docker image uses SANE by default. Choose USB or configure a network driver 
 
 For USB, identify the scanner's bus and device numbers on the Linux host and map its device into the container with `--device=/dev/bus/usb/BBB/DDD`, substituting the actual numbers. In Compose, add the same path under `devices`. Give the runtime `node` user read and write access to the device on the host. The entrypoint initializes that user's supplementary groups inside the container.
 
-For a network scanner, make sure the container can reach the device or its scan server. Set `SCANSERVTS_DRIVERS` to a space-separated list of optional startup drivers. Use `airscan` for eSCL or WSD and `hplip` for HP's SANE backend. These install the Debian `sane-airscan` and `libsane-hpaio` packages and need access to APT repositories on first install. For example, add `-e SCANSERVTS_DRIVERS=airscan` to the Docker run command or put `SCANSERVTS_DRIVERS: airscan` under `environment` in Compose. If AirScan discovery cannot reach the scanner across the container network, configure its URL and bind mount the configuration read-only at `/etc/sane.d/airscan.conf`. [AirScan configuration](https://manpages.debian.org/bookworm/sane-airscan/sane-airscan.5.en.html)
+For a network scanner, make sure the container can reach the device or its scan server. Set `SCANSERVTS_DRIVERS` to a space-separated list of optional startup drivers. Use `airscan` for eSCL or WSD and `hplip` for HP's SANE backend. These install the Debian `sane-airscan` and `libsane-hpaio` packages and need access to APT repositories on first install. For example, set `SCANSERVTS_DRIVERS: airscan` under `environment`. If AirScan discovery cannot reach the scanner across the container network, configure its URL and bind mount the configuration read-only at `/etc/sane.d/airscan.conf`. [AirScan configuration](https://manpages.debian.org/bookworm/sane-airscan/sane-airscan.5.en.html)
 
 For Brother, review the driver license before enabling `brscan4` or `brscan5`. The startup installer downloads and verifies the SHA-256 of the pinned Brother package before installation. Use an AMD64 image, including when running under emulation on ARM64. [brscan4 0.4.11-1](https://download.brother.com/welcome/dlf105200/brscan4-0.4.11-1.amd64.deb), [brscan5 1.7.0-0](https://download.brother.com/welcome/dlf104033/brscan5-1.7.0-0.amd64.deb)
 
-```sh
-docker run --rm --name scanservts-brother --platform linux/amd64 \
-  -p 127.0.0.1:3010:3000 -v scanservts-data:/app/data/jobs \
-  -e SCANSERVTS_DRIVERS=brscan5 \
-  -e BRSCAN5_MODEL="$BRSCAN5_MODEL" -e BRSCAN5_IP="$BRSCAN5_IP" \
-  "${SCANSERVTS_IMAGE:-ghcr.io/poessl/scanservts:v0.0.1}"
+For example, add these settings to the `scanservts` Compose service for `brscan5`.
+
+```yaml
+platform: linux/amd64
+environment:
+  SCANSERVTS_DRIVERS: brscan5
+  BRSCAN5_MODEL: ${BRSCAN5_MODEL}
+  BRSCAN5_IP: ${BRSCAN5_IP}
 ```
 
-Set `BRSCAN5_MODEL` and `BRSCAN5_IP` in your shell before running the example. For multiple devices, use `-e 'BRSCAN5_DEVICES=Office,MFC-L2800DW,192.168.1.60;Warehouse,model,192.168.1.61'` instead of the model and address flags. Use `BRSCAN4_*` with `brscan4`. When building locally for either Brother driver, add `--platform linux/amd64` to `docker build`.
+For multiple devices, set `BRSCAN5_DEVICES` instead, for example
+`Office,MFC-L2800DW,192.168.1.60;Warehouse,model,192.168.1.61`. Use `BRSCAN4_*`
+with `brscan4`.
 
-To use a local package instead of the download, add `--mount "type=bind,src=$PWD/brscan5.deb,dst=/drivers/brscan5.deb,readonly"` and `-e BRSCAN5_SHA256="$BRSCAN5_SHA256"` to the run command. For brscan4, mount at `/drivers/brscan4.deb` and pass `BRSCAN4_SHA256`. Any missing package dependencies still come from Debian.
+To use a local package, mount `./brscan5.deb:/drivers/brscan5.deb:ro` and set
+`BRSCAN5_SHA256` to its checksum. For brscan4, mount the package at
+`/drivers/brscan4.deb` and set `BRSCAN4_SHA256`. Any missing package dependencies still come from Debian.
 
-For other drivers, mount a trusted shell script with `--mount "type=bind,src=$PWD/install-driver.sh,dst=/init.sh,readonly"` and set `-e SCANSERVTS_INIT_SCRIPT=/init.sh`. Startup runs it after any selected installers. Installation needs a writable container filesystem. The installer and custom script run as container root, then the entrypoint launches scanservts as `node`. If you run with a non-root `--user` override, omit the startup installs and hook. A restart of the same container reuses installed packages, while replacing the container runs setup again. Custom scripts run on each start and should be safe to repeat.
+For other drivers, mount a trusted script with `./install-driver.sh:/init.sh:ro` and set `SCANSERVTS_INIT_SCRIPT` to `/init.sh`. Startup runs it after any selected installers. Installation needs a writable container filesystem. The installer and custom script run as container root, then the entrypoint launches scanservts as `node`. If you run with a non-root `--user` override, omit the startup installs and hook. A restart of the same container reuses installed packages, while replacing the container runs setup again. Custom scripts run on each start and should be safe to repeat.
 
 For a scanner shared by a remote `saned` server, pass SANE's `SANE_NET_HOSTS` setting. Use a colon-separated list for several IPv4 addresses or hostnames, for example `-e SANE_NET_HOSTS=192.168.1.20:scan-host.local`. Each server must allow connections from the container. [SANE network backend](https://manpages.debian.org/bookworm/libsane-common/sane-net.5.en.html)
 
 To supply devices explicitly, set `SCANSERVTS_SANE_DEVICES` to a JSON list such as `[{"id":"airscan:e0:Office scanner","label":"Office scanner"}]`. Use the full ID understood by `scanimage -d` on your instance.
 
-Check discovery with `docker exec -u node scanservts scanimage -L`. To verify an explicitly configured ID, run `docker exec -u node scanservts scanimage -d '<device-id>' --help` with that ID. Verify the source and options in the browser and capture a page.
+Check discovery with `docker compose exec -u node scanservts scanimage -L`. To verify an explicitly configured ID, run `docker compose exec -u node scanservts scanimage -d '<device-id>' --help` with that ID. Verify the source and options in the browser and capture a page.
 
 ### Scanner profiles
 
@@ -311,12 +304,11 @@ See [hardware verification](PARITY.md) for prior checks and physical scanner tes
 ### Build locally
 
 Build from the checkout to try local changes or use the commands before the
-image is published. Run Docker or Compose from the same shell to pick up the
-image override.
+image is published. Build the image and set the service’s `image` to
+`scanservts:release-local`.
 
 ```sh
 docker build -t scanservts:release-local .
-export SCANSERVTS_IMAGE=scanservts:release-local
 ```
 
 ## Releaser
@@ -412,16 +404,3 @@ after `pnpm build`, then open [the local app](http://127.0.0.1:3010/).
 Open PRs against `main`. Use a Conventional Commit PR title such as
 `fix: preserve edited page order` because GitHub uses the title when
 squash merging. CI runs application checks and reports dependency vulnerabilities and licenses.
-
-## About
-
-scanservts was developed with substantial assistance from AI coding tools and
-is provided as is. Verify compatibility and output on your equipment before
-relying on it for important documents. [Hardware verification](PARITY.md)
-
-The project was inspired by Sam Strachan and the contributors to
-[scanservjs](https://github.com/sbs20/scanservjs) and Markus Gutschke’s
-[community fork](https://github.com/gutschke/scanservjs).
-
-The project is licensed under [GNU GPL v3 only](LICENSE).
-[Third-party software and notices](THIRD-PARTY.md)
