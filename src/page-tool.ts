@@ -18,6 +18,18 @@ export class PageToolError extends Error {
 	}
 }
 
+export function pageToolMessage(error: unknown, fallback: string) {
+	if (
+		error instanceof PageToolError &&
+		error.executable === "magick" &&
+		error.reason === "missing"
+	)
+		return "ImageMagick is missing on the server. Install it to process pages.";
+	if (error instanceof PageToolError && error.reason === "timeout")
+		return "Page processing timed out. Try again with fewer edits or a smaller image.";
+	return fallback;
+}
+
 export function runPageTool(
 	executable: string,
 	input: Uint8Array,

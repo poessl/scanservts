@@ -1,4 +1,10 @@
 {
+	"Automatic crop failed. Use manual crop or try again.": "Das automatische Zuschneiden ist fehlgeschlagen. Schneide manuell zu oder versuche es erneut.",
+	"Could not render the page edits. Try again or reset the edits.": "Die Seitenbearbeitungen konnten nicht gerendert werden. Versuche es erneut oder setze die Bearbeitungen zurück.",
+	"ImageMagick is missing on the server. Install it to process pages.": "ImageMagick fehlt auf dem Server. Installiere es, um Seiten zu verarbeiten.",
+	"Page processing timed out. Try again with fewer edits or a smaller image.": "Die Seitenverarbeitung hat zu lange gedauert. Versuche es mit weniger Bearbeitungen oder einem kleineren Bild.",
+	"Retry page preview": "Seitenvorschau erneut laden",
+	"This page is no longer available. Scan or import it again.": "Diese Seite ist nicht mehr verfügbar. Scanne oder importiere sie erneut.",
 	"A document converter is missing on the server. Check that ImageMagick and Poppler are installed.": "Auf dem Server fehlt ein Dokumentkonverter. Prüfe, ob ImageMagick und Poppler installiert sind.",
 	"Could not import the document. Check the Scape server logs for details.": "Das Dokument konnte nicht importiert werden. Weitere Informationen stehen im Scape-Serverprotokoll.",
 	"Could not import the document. Please try again.": "Das Dokument konnte nicht importiert werden. Versuche es erneut.",

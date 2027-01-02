@@ -145,7 +145,13 @@ async function requestEdit(
 		{ param: pageParams(page), json: edit },
 		{ init: { signal } },
 	);
-	if (!response.ok) throw new Error("Could not render page");
+	if (!response.ok)
+		throw new Error(
+			await responseError(
+				response,
+				"Could not render the page edits. Try again or reset the edits.",
+			),
+		);
 	return response.blob();
 }
 
@@ -2858,7 +2864,12 @@ function ScanScreen() {
 											json: edit,
 										});
 										if (response.status !== 200)
-											throw new Error("Could not detect document");
+											throw new Error(
+												await responseError(
+													response,
+													"Automatic crop failed. Use manual crop or try again.",
+												),
+											);
 										return (await response.json()).crop ?? undefined;
 									}}
 									onDirtyChange={updatePageDirty}

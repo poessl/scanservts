@@ -30,7 +30,7 @@ import { Library } from "./library.js";
 import { apiDescription, apiReference } from "./openapi.js";
 import { magick, renderPage } from "./page-edit.js";
 import { pageEditSchema } from "./page-edit-types.js";
-import { PageToolError, runPageTool } from "./page-tool.js";
+import { PageToolError, pageToolMessage, runPageTool } from "./page-tool.js";
 import { processingRoutes } from "./processing.js";
 import type { Pipeline } from "./processing-contracts.js";
 import type {
@@ -55,6 +55,11 @@ import {
 	workbenchInputSchema,
 } from "./workbench-types.js";
 import { runWorkflow, type Workflows } from "./workflows.js";
+
+const missingPage = {
+	error: "This page is no longer available. Scan or import it again.",
+	code: "scan-page-missing",
+};
 
 async function scannerOperation<T>(
 	run: () => Promise<T>,
@@ -657,7 +662,7 @@ export function createApi(
 					c.req.param("id"),
 					Number(c.req.param("index")),
 				);
-				if (!page) return c.json({ error: "Page not found" }, 404);
+				if (!page) return c.json(missingPage, 404);
 				try {
 					return c.json(
 						{
@@ -666,9 +671,15 @@ export function createApi(
 						},
 						200,
 					);
-				} catch {
+				} catch (error) {
 					return c.json(
-						{ error: "Could not detect a document boundary." },
+						{
+							error: pageToolMessage(
+								error,
+								"Automatic crop failed. Use manual crop or try again.",
+							),
+							...reportServerError("page-crop-failed", error, c.req.param()),
+						},
 						500,
 					);
 				}
@@ -683,14 +694,23 @@ export function createApi(
 					c.req.param("id"),
 					Number(c.req.param("index")),
 				);
-				if (!page) return c.json({ error: "Page not found" }, 404);
+				if (!page) return c.json(missingPage, 404);
 				try {
 					const result = await renderPage(page, c.req.valid("json"));
 					return new Response(new Uint8Array(result.bytes), {
 						headers: { "Content-Type": result.contentType },
 					});
-				} catch {
-					return c.json({ error: "Could not render page edits." }, 500);
+				} catch (error) {
+					return c.json(
+						{
+							error: pageToolMessage(
+								error,
+								"Could not render the page edits. Try again or reset the edits.",
+							),
+							...reportServerError("page-edit-failed", error, c.req.param()),
+						},
+						500,
+					);
 				}
 			},
 		)
@@ -779,8 +799,21 @@ export function createApi(
 								"Cache-Control": "private, max-age=3600",
 							},
 						});
-					} catch {
-						return c.json({ error: "Could not render thumbnail." }, 422);
+					} catch (error) {
+						return c.json(
+							{
+								error: pageToolMessage(
+									error,
+									"Could not render the thumbnail.",
+								),
+								...reportServerError(
+									"page-thumbnail-failed",
+									error,
+									c.req.param(),
+								),
+							},
+							422,
+						);
 					}
 				}
 				return new Response(new Uint8Array(page.bytes), {

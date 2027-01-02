@@ -368,7 +368,11 @@ const operations = {
 	"/api/jobs/{id}/pages/{index}/edit": {
 		post: operation(
 			"Render page edits",
-			{ 200: result("Edited PNG", page) },
+			{
+				200: result("Edited PNG", page),
+				404: result("Page not found", error),
+				500: result("Page edits could not be rendered", error),
+			},
 			body(pageEditSchema),
 		),
 	},
@@ -380,6 +384,8 @@ const operations = {
 					"Suggested crop",
 					json(z.object({ crop: cropSchema.nullable() })),
 				),
+				404: result("Page not found", error),
+				500: result("Automatic crop failed", error),
 			},
 			body(pageEditSchema),
 		),

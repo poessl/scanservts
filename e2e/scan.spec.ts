@@ -511,8 +511,29 @@ test("automatic crop proposes a document boundary and saves it for export", asyn
 	await page
 		.getByLabel("Import documents")
 		.setInputFiles("tests/fixtures/auto-crop.png");
+	const previewError =
+		"Could not render the page edits. Try again or reset the edits.";
+	await page.route(
+		"**/api/jobs/*/pages/*/edit",
+		(route) => route.fulfill({ status: 500, json: { error: previewError } }),
+		{ times: 1 },
+	);
 	await page.getByRole("button", { name: "Edit page 1", exact: true }).click();
+	const editor = page.getByRole("region", { name: "Page editor", exact: true });
+	await expect(editor.getByRole("alert")).toHaveText(previewError);
+	await editor.getByRole("button", { name: "Retry page preview" }).click();
+	await expect(editor.getByRole("alert")).toHaveCount(0);
 	await page.getByRole("button", { name: "Crop", exact: true }).click();
+	const cropError = "Automatic crop failed. Use manual crop or try again.";
+	await page.route(
+		"**/api/jobs/*/pages/*/auto-crop",
+		(route) => route.fulfill({ status: 500, json: { error: cropError } }),
+		{ times: 1 },
+	);
+	await page
+		.getByRole("button", { name: "Automatic crop", exact: true })
+		.click();
+	await expect(editor.getByRole("alert")).toHaveText(cropError);
 	await page
 		.getByRole("button", { name: "Automatic crop", exact: true })
 		.click();
