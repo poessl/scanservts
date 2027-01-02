@@ -146,7 +146,7 @@ const imageRun = (image, entrypoint, args) =>
 for (const image of images) {
 	for (const location of ["frontend", "runtime"]) {
 		const { stdout } = await imageRun(image, "cat", [
-			`/usr/share/doc/scanservts/${location}/packages.json`,
+			`/usr/share/doc/scape/${location}/packages.json`,
 		]);
 		for (const pkg of JSON.parse(stdout))
 			packages.set(`${pkg.name}@${pkg.version}`, pkg);

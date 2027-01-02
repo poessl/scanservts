@@ -1,6 +1,6 @@
 # Third-party software in the container
 
-scanservts is licensed under [GNU GPL v3 only](LICENSE). It runs independent
+scape is licensed under [GNU GPL v3 only](LICENSE). It runs independent
 Debian command-line tools as subprocesses. Those tools and their libraries
 retain their own copyright and license terms.
 
@@ -11,7 +11,7 @@ and Markus Gutschke's community fork.
 
 The release's corresponding-source asset is linked on its GitHub Release page
 and in the image metadata. Use the asset for the version shown on the image.
-It contains the scanservts source from the image revision, build and
+It contains the scape source from the image revision, build and
 installation files, and the matching component source for the distributed
 Linux images.
 

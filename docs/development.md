@@ -12,7 +12,7 @@ with ImageMagick 6, make `convert` available as `magick` on your `PATH`.
 pnpm install --frozen-lockfile
 ```
 
-Run `SCANSERVTS_SCANNER=fake pnpm dev:api` in one terminal and `pnpm dev`
+Run `SCAPE_SCANNER=fake pnpm dev:api` in one terminal and `pnpm dev`
 in another. Open the UI at [http://localhost:5173/](http://localhost:5173/).
 The API listens on port 3000 by default. The demo flatbed captures one
 page and the duplex source can capture a batch. The API serves its OpenAPI
@@ -35,15 +35,15 @@ system dependencies. Run `pnpm test:coverage` for an Istanbul report.
 ## Review the production build
 
 To serve the production UI locally, run
-`SCANSERVTS_SCANNER=fake SCANSERVTS_HOST=127.0.0.1 PORT=3010 SCANSERVTS_DATA_DIR=./data/review pnpm dev:api`
+`SCAPE_SCANNER=fake SCAPE_HOST=127.0.0.1 PORT=3010 SCAPE_DATA_DIR=./data/review pnpm dev:api`
 after `pnpm build`, then open [the local app](http://127.0.0.1:3010/).
 
 ## Build a local container image
 
-To test a change from your checkout, build the image and set the Compose service’s `image` to `scanservts:release-local`.
+To test a change from your checkout, build the image and set the Compose service’s `image` to `scape:release-local`.
 
 ```sh
-docker build -t scanservts:release-local .
+docker build -t scape:release-local .
 ```
 
 ## Submit a change
@@ -90,8 +90,8 @@ before capturing, since the test runner clears `test-results/`.
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 pnpm build
-SCANSERVTS_SCANNER=fake SCANSERVTS_HOST=127.0.0.1 PORT=3010 \
-  SCANSERVTS_DATA_DIR=test-results/screenshot-data pnpm dev:api
+SCAPE_SCANNER=fake SCAPE_HOST=127.0.0.1 PORT=3010 \
+  SCAPE_DATA_DIR=test-results/screenshot-data pnpm dev:api
 ```
 
 Once the server is ready at `http://127.0.0.1:3010/`, run these commands
@@ -145,7 +145,7 @@ architectures, and publishes the versioned image, the applicable `latest`
 alias, and a GitHub Release. The version-specific corresponding-source
 archive includes the exact application revision, component sources, and
 build and installation files. Download it from the
-[GitHub Releases page](https://github.com/poessl/scanservts/releases). See
+[GitHub Releases page](https://github.com/poessl/scape/releases). See
 [third-party software](../THIRD-PARTY.md) for what ships in the image.
 
 Inspect the versioned manifest and compare it with `latest`. Pull the image
@@ -153,18 +153,18 @@ using an unauthenticated Docker client configuration. To smoke-test the exact
 image without relying on attached hardware, start an isolated test container.
 
 ```sh
-image="ghcr.io/poessl/scanservts:$version"
-docker run --rm -d --name scanservts-smoke \
-  -p 127.0.0.1::3000 -e SCANSERVTS_SCANNER=fake "$image"
-address=$(docker port scanservts-smoke 3000/tcp)
+image="ghcr.io/poessl/scape:$version"
+docker run --rm -d --name scape-smoke \
+  -p 127.0.0.1::3000 -e SCAPE_SCANNER=fake "$image"
+address=$(docker port scape-smoke 3000/tcp)
 node scripts/smoke-container.mjs "http://$address"
-docker exec scanservts-smoke cat /usr/share/doc/scanservts/RELEASE.txt
-docker stop scanservts-smoke
+docker exec scape-smoke cat /usr/share/doc/scape/RELEASE.txt
+docker stop scape-smoke
 ```
 
 This checks health, scan and PDF export without using the production data volume.
 Confirm the image revision, GPL and third-party notices, and the download URL
-in `/usr/share/doc/scanservts/RELEASE.txt`. Verify that the source archive names
+in `/usr/share/doc/scape/RELEASE.txt`. Verify that the source archive names
 the release commit.
 
 If publishing fails, read the failed job's logs and resolve the cause. Rerun

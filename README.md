@@ -1,6 +1,6 @@
-# scanservts
+# scape
 
-scanservts is a browser-based document scanner for SANE devices.
+Scan from SANE-compatible devices, crop and arrange pages, and process and export documents with reusable workflows, all from your browser. scape is an AI-assisted rewrite of scanservjs.
 
 <p>
   <img src="docs/scan-workbench.png" width="73%" alt="Desktop workbench with scan controls, page thumbnails, and the page editor">
@@ -21,7 +21,7 @@ scanservts is a browser-based document scanner for SANE devices.
 [Processing workflows](docs/user-guide.md#processing-workflows) · [Custom JavaScript steps](docs/custom-steps.md)
 - Bookmark scan settings or start a scan with an NFC tag.\
 [Deep links and NFC tags](docs/user-guide.md#deep-links-and-nfc-tags)
-- Use scanservts on your phone or desktop, in English or German.\
+- Use scape on your phone or desktop, in English or German.\
 [App installation and preferences](docs/user-guide.md#install-the-web-app-and-set-preferences)
 
 [Quick start](#quick-start) · [Documentation](#documentation) · [Development and releases](#development-and-releases)
@@ -29,7 +29,7 @@ scanservts is a browser-based document scanner for SANE devices.
 ## About
 
 > [!WARNING]
-> scanservts was developed with AI coding tools up to the point where i don't even look at the code anymore. It is is provided as is without any warranty.
+> scape was developed with AI coding tools up to the point where i don't even look at the code anymore. It is is provided as is without any warranty.
 
 The project was inspired by Sam Strachan and the contributors to
 [scanservjs](https://github.com/sbs20/scanservjs) and Markus Gutschke’s
@@ -54,23 +54,23 @@ named volume keeps scans, projects, saved files, workflows, and custom steps.
 
 ```yaml
 services:
-  scanservts:
-    image: ghcr.io/poessl/scanservts:latest
+  scape:
+    image: ghcr.io/poessl/scape:latest
     restart: unless-stopped
     ports:
       - "127.0.0.1:3010:3000"
     volumes:
-      - scanservts-data:/app/data/jobs
-      # Uncomment with SCANSERVTS_SERVER_EXPORT_ROOTS to mount a writable export folder.
+      - scape-data:/app/data/jobs
+      # Uncomment with SCAPE_SERVER_EXPORT_ROOTS to mount a writable export folder.
       # - ./exports:/exports
 
     # Brother brscan4 and brscan5 require AMD64.
     # platform: linux/amd64
 
     environment:
-      SCANSERVTS_SCANNER: sane          # Use fake to try without a scanner.
+      SCAPE_SCANNER: sane          # Use fake to try without a scanner.
       # Use airscan for eSCL/WSD, hplip for HP hpaio, or brscan4/brscan5 for Brother.
-      # SCANSERVTS_DRIVERS: airscan
+      # SCAPE_DRIVERS: airscan
       # SANE_NET_HOSTS: scan-host.local # Hostname or IP of a remote saned server.
 
       # For brscan5, replace the model and IP. For brscan4, use BRSCAN4_MODEL and BRSCAN4_IP.
@@ -78,22 +78,22 @@ services:
       # BRSCAN5_IP: 192.0.2.10
 
       # Allow Save to server folder to write to these mounted container paths.
-      # SCANSERVTS_SERVER_EXPORT_ROOTS: '["/exports"]'
+      # SCAPE_SERVER_EXPORT_ROOTS: '["/exports"]'
 
       # Set a strong secret in .env to enable browser editing of steps.
       # Enter it under Processing → Steps → Admin token.
-      # SCANSERVTS_PROCESSING_ADMIN_TOKEN: "${SCANSERVTS_PROCESSING_ADMIN_TOKEN:?Set the processing admin token}"
+      # SCAPE_PROCESSING_ADMIN_TOKEN: "${SCAPE_PROCESSING_ADMIN_TOKEN:?Set the processing admin token}"
 
     # Linux USB. Find the bus and device numbers with lsusb and replace them on both sides.
     # devices:
     #   - /dev/bus/usb/001/002:/dev/bus/usb/001/002
 
 volumes:
-  scanservts-data:
+  scape-data:
 ```
 
 > [!CAUTION]
-> The example binds to the Docker host's loopback address. scanservts has no
+> The example binds to the Docker host's loopback address. scape has no
 > general login, so anyone who can reach the app can operate the scanner and
 > view saved documents. For remote access, use an authenticated HTTPS reverse
 > proxy on a trusted network.
@@ -107,6 +107,8 @@ docker compose up -d
 Open [http://127.0.0.1:3010/](http://127.0.0.1:3010/) on the Docker host. In
 **Scan**, capture or import a page, then open **Export** and download a PDF.
 
+Upgrading an existing installation? See [Upgrade from scanservts](docs/configuration.md#upgrade-from-scanservts).
+
 ## Documentation
 
 - **Connect a scanner or troubleshoot discovery.** Find driver setup, scanner profiles, OCR languages, and server export settings. [Configuration](docs/configuration.md) · [Startup and discovery checks](docs/configuration.md#check-startup-and-discovery)
@@ -115,5 +117,5 @@ Open [http://127.0.0.1:3010/](http://127.0.0.1:3010/) on the Docker host. In
 
 ## Development and releases
 
-- [Changelog](CHANGELOG.md) and [releases with corresponding source](https://github.com/poessl/scanservts/releases)
+- [Changelog](CHANGELOG.md) and [releases with corresponding source](https://github.com/poessl/scape/releases)
 - [Local development and release instructions](docs/development.md)

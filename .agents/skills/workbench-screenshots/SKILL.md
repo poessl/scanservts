@@ -1,6 +1,6 @@
 ---
 name: workbench-screenshots
-description: Capture scanservts product screenshots in light and dark mode and combine the same workbench state into a diagonal split image. Use for README, release, or demo screenshots.
+description: Capture scape product screenshots in light and dark mode and combine the same workbench state into a diagonal split image. Use for README, release, or demo screenshots.
 ---
 
 # Workbench screenshots
@@ -11,8 +11,8 @@ Start a local demo instance from the repository root. Use the fake scanner with 
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 pnpm build
-SCANSERVTS_SCANNER=fake SCANSERVTS_HOST=127.0.0.1 PORT=3010 \
-  SCANSERVTS_DATA_DIR=test-results/screenshot-data pnpm dev:api
+SCAPE_SCANNER=fake SCAPE_HOST=127.0.0.1 PORT=3010 \
+  SCAPE_DATA_DIR=test-results/screenshot-data pnpm dev:api
 ```
 
 In another terminal, generate the desktop set. Pass `--device phone` for the phone layout, `--url` for another local port, or `--out` for a different output directory.

@@ -50,7 +50,7 @@ export function AppShell<Id extends string>({
 		<main>
 			<header className="app-header">
 				<h1>
-					<ScanLine aria-hidden="true" /> scanservts
+					<ScanLine aria-hidden="true" /> scape
 				</h1>
 				<Navigation {...navigation} className="workbench-navigation" />
 				<div className="header-settings">

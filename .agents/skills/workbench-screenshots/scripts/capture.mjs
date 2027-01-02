@@ -61,7 +61,7 @@ try {
 	await page.goto(url.href);
 	await expect(
 		page.getByRole("combobox", { name: /Scanner/ }),
-		"Start scanservts with SCANSERVTS_SCANNER=fake.",
+		"Start scape with SCAPE_SCANNER=fake.",
 	).toHaveValue("fake");
 	await expect(page.locator("html")).toHaveAttribute("data-theme", "system");
 

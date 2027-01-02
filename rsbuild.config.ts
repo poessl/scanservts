@@ -26,7 +26,7 @@ export default defineConfig({
 		],
 	},
 	html: {
-		title: "scanservts",
+		title: "scape",
 		tags: [
 			{
 				tag: "link",

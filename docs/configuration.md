@@ -12,15 +12,26 @@ Start with the [Compose quick start](../README.md#quick-start). Set runtime
 environment variables under the service's `environment` key, then run
 `docker compose up -d` to apply the updated configuration.
 
-- **Data directory.** `SCANSERVTS_DATA_DIR` defaults to `./data/jobs`, which resolves to `/app/data/jobs` in the container. Mount persistent storage at the configured path and run one app process per data directory.
+- **Data directory.** `SCAPE_DATA_DIR` defaults to `./data/jobs`, which resolves to `/app/data/jobs` in the container. Mount persistent storage at the configured path and run one app process per data directory.
 - **Port.** The server listens on container port 3000 by default. If you set `PORT`, update the container side of the port mapping. The Docker health check follows that port.
 - **Access.** Anyone with app access can operate the scanner and see shared documents. Keep the loopback binding for local use, or use an authenticated HTTPS reverse proxy for remote access.
-- **App name.** Set `SCANSERVTS_APP_NAME` to change the installed web app name.
+- **App name.** Set `SCAPE_APP_NAME` to change the installed web app name.
+
+### Upgrade from scanservts
+
+Change the container image to `ghcr.io/poessl/scape:latest` and replace the
+`SCANSERVTS_` prefix with `SCAPE_` in your Compose file, `.env` file, and
+any deployment scripts. Apply the same change to the
+`SCAPE_OCR_LANGUAGES` build argument if you build your own image.
+
+Keep the existing volume mounted at `/app/data/jobs` to retain scans,
+projects, and workflows. You can keep your current Compose service and
+volume names while updating the image and settings.
 
 ## Scanner drivers
 
 The Docker image uses SANE by default. Add the snippet for your setup to the
-`scanservts` service in `compose.yaml`. Combine entries under a single
+`scape` service in `compose.yaml`. Combine entries under a single
 `environment` or `volumes` key when you use several settings.
 
 ### USB
@@ -42,7 +53,7 @@ Use `airscan` for eSCL or WSD, or `hplip` for HP's `hpaio` backend.
 
 ```yaml
 environment:
-  SCANSERVTS_DRIVERS: airscan
+  SCAPE_DRIVERS: airscan
 ```
 
 These drivers install the Debian `sane-airscan` and `libsane-hpaio` packages,
@@ -66,7 +77,7 @@ that driver.
 ```yaml
 platform: linux/amd64
 environment:
-  SCANSERVTS_DRIVERS: brscan5
+  SCAPE_DRIVERS: brscan5
   BRSCAN5_MODEL: MFC-L2800DW
   BRSCAN5_IP: 192.0.2.10
 ```
@@ -94,12 +105,12 @@ environment:
 ### Custom driver installation
 
 Mount a trusted shell script with `./install-driver.sh:/init.sh:ro`
-and set `SCANSERVTS_INIT_SCRIPT` to `/init.sh`. Startup runs the script after
-any selected startup installers. Set `SCANSERVTS_DRIVERS` to a space-separated
+and set `SCAPE_INIT_SCRIPT` to `/init.sh`. Startup runs the script after
+any selected startup installers. Set `SCAPE_DRIVERS` to a space-separated
 list if you need more than one optional driver.
 
 Installation needs a writable container filesystem and runs as container root.
-The entrypoint then launches scanservts as `node`. If you run with a non-root
+The entrypoint then launches scape as `node`. If you run with a non-root
 `--user` override, omit the startup installs and hook. A restart of the same
 container reuses installed packages, while replacing it runs setup again.
 Custom scripts run on each start and should be safe to repeat.
@@ -111,17 +122,17 @@ same user as the app.
 
 ```sh
 docker compose ps
-docker compose logs scanservts
-docker compose exec -u node scanservts scanimage -L
+docker compose logs scape
+docker compose exec -u node scape scanimage -L
 ```
 
 The health check confirms that the HTTP server responds at `/health`. To verify scanner
 access, select the device in the browser and capture a page.
 
-To supply devices explicitly, set `SCANSERVTS_SANE_DEVICES` to a JSON list
+To supply devices explicitly, set `SCAPE_SANE_DEVICES` to a JSON list
 such as `[{"id":"airscan:e0:Office scanner","label":"Office scanner"}]`. Use
 the full SANE device ID and verify it with
-`docker compose exec -u node scanservts scanimage -d '<device-id>' --help`.
+`docker compose exec -u node scape scanimage -d '<device-id>' --help`.
 
 ## Scanner profiles
 
@@ -130,9 +141,9 @@ the full SANE device ID and verify it with
 > Use a profile to set defaults or limit the scan area for a particular
 > scanner or source. [Set the scan area](user-guide.md#set-the-scan-area)
 
-Set `SCANSERVTS_PREVIEW_DPI` to change the preview target from 100 dpi. The app uses a supported resolution and caps it at the selected scan resolution.
+Set `SCAPE_PREVIEW_DPI` to change the preview target from 100 dpi. The app uses a supported resolution and caps it at the selected scan resolution.
 
-Set `SCANSERVTS_SCANNER_PROFILES` to a JSON array with optional exact `scannerId` and `sourceId` selectors. Omit a selector to apply the profile more broadly. Option keys are those reported by the capabilities endpoint. Matching profiles use the tightest maximum dimensions in millimeters, and later matching entries override earlier option defaults. Dimensions never exceed the driver’s own limits.
+Set `SCAPE_SCANNER_PROFILES` to a JSON array with optional exact `scannerId` and `sourceId` selectors. Omit a selector to apply the profile more broadly. Option keys are those reported by the capabilities endpoint. Matching profiles use the tightest maximum dimensions in millimeters, and later matching entries override earlier option defaults. Dimensions never exceed the driver’s own limits.
 
 ```json
 [
@@ -146,19 +157,19 @@ Set `SCANSERVTS_SCANNER_PROFILES` to a JSON array with optional exact `scannerId
 > [!NOTE]
 > **Scan feed** waits for each new sheet before starting another capture.
 > It needs a feeder with a paper sensor and a compatible sensor script.
-> scanservts includes a script for the `brother5` backend. The Brother DS-940DW
+> scape includes a script for the `brother5` backend. The Brother DS-940DW
 > is the only model tested with this feature so far. Other backends can use a
 > custom script. [Use continuous feed](user-guide.md#continuous-feed)
 
-Set `SCANSERVTS_FEED_DISCONNECT_TIMEOUT_SECONDS` to change the 300-second timeout for browser progress requests.
+Set `SCAPE_FEED_DISCONNECT_TIMEOUT_SECONDS` to change the 300-second timeout for browser progress requests.
 
-To clean up disconnected Scan feeds, set `SCANSERVTS_ABANDONED_FEED_RETENTION_SECONDS=86400` for a 24-hour grace period, or set a different duration in seconds. Leave it unset or set it to `0` to keep pages indefinitely. Only feeds that end after losing their browser connection are eligible. The deadline is stored on disk and persists across server restarts. Reopening the workbench, viewing or exporting its pages during the grace period, or saving them as a scan project preserves the originals. If you reopen a workbench after its pages were cleaned up, the app removes the expired pages and records a message in the Activity log.
+To clean up disconnected Scan feeds, set `SCAPE_ABANDONED_FEED_RETENTION_SECONDS=86400` for a 24-hour grace period, or set a different duration in seconds. Leave it unset or set it to `0` to keep pages indefinitely. Only feeds that end after losing their browser connection are eligible. The deadline is stored on disk and persists across server restarts. Reopening the workbench, viewing or exporting its pages during the grace period, or saving them as a scan project preserves the originals. If you reopen a workbench after its pages were cleaned up, the app removes the expired pages and records a message in the Activity log.
 
 During capture, the app stops a feed after two minutes without progress from SANE. While waiting for paper, the included `brother5` sensor script reports that it is responsive. The server stops the feed if it misses those reports for 30 seconds. The `brscan5` startup installer adds Python for the sensor script.
 
-To supply sensor scripts, set `SCANSERVTS_SENSOR_DIR` to a directory of trusted executables. Each script is named after the SANE backend, such as `brother5` for `brother5:net1;dev0`. scanservts passes the full device ID as the only argument. The script waits for paper without starting capture, sleeps between checks, and exits with status 0 once it detects paper. Other exit statuses report a sensor error. scanservts terminates the script when the job is cancelled and starts the next capture only after the script closes its device connection.
+To supply sensor scripts, set `SCAPE_SENSOR_DIR` to a directory of trusted executables. Each script is named after the SANE backend, such as `brother5` for `brother5:net1;dev0`. scape passes the full device ID as the only argument. The script waits for paper without starting capture, sleeps between checks, and exits with status 0 once it detects paper. Other exit statuses report a sensor error. scape terminates the script when the job is cancelled and starts the next capture only after the script closes its device connection.
 
-To opt into the sensor timeout, write a line containing `scanservts:heartbeat` to stdout and flush it before opening the device and after each successful paper check. The timer starts with the first heartbeat.
+To opt into the sensor timeout, write a line containing `scape:heartbeat` to stdout and flush it before opening the device and after each successful paper check. The timer starts with the first heartbeat.
 
 ## OCR and export defaults
 
@@ -167,13 +178,13 @@ To opt into the sensor timeout, write a line containing `scanservts:heartbeat` t
 > layer to a PDF, and **OCR text** exports the recognized text as a
 > plain text file. [Export a document](user-guide.md#export-a-document)
 
-OCR needs Tesseract and the selected language pack. The Docker image includes English. To install extra packs in the Docker image, pass a space-separated list of Debian package suffixes, for example `--build-arg SCANSERVTS_OCR_LANGUAGES="deu fra chi-sim"`. Set `SCANSERVTS_OCR_LANGUAGE` at runtime to an installed Tesseract language code such as `deu` or `chi_sim`. Use `docker compose exec -u node scanservts tesseract --list-langs` to list installed codes. [Build a local container image](development.md#build-a-local-container-image)
+OCR needs Tesseract and the selected language pack. The Docker image includes English. To install extra packs in the Docker image, pass a space-separated list of Debian package suffixes, for example `--build-arg SCAPE_OCR_LANGUAGES="deu fra chi-sim"`. Set `SCAPE_OCR_LANGUAGE` at runtime to an installed Tesseract language code such as `deu` or `chi_sim`. Use `docker compose exec -u node scape tesseract --list-langs` to list installed codes. [Build a local container image](development.md#build-a-local-container-image)
 
-Set `SCANSERVTS_EXPORT_DEFAULTS` to a JSON object in the service environment.
+Set `SCAPE_EXPORT_DEFAULTS` to a JSON object in the service environment.
 
 ```yaml
 environment:
-  SCANSERVTS_EXPORT_DEFAULTS: '{"imageFormat":"jpeg","paper":"letter","jpegQuality":"high","searchable":false,"compact":false}'
+  SCAPE_EXPORT_DEFAULTS: '{"imageFormat":"jpeg","paper":"letter","jpegQuality":"high","searchable":false,"compact":false}'
 ```
 
 New workflows start with PDF. `imageFormat` sets the preferred image format,
@@ -190,20 +201,20 @@ export.
 > one under **Export destination** in the app.
 > [Build a workflow](user-guide.md#processing-workflows)
 
-Saved workflows are stored under `SCANSERVTS_DATA_DIR/processing/workflows`.
+Saved workflows are stored under `SCAPE_DATA_DIR/processing/workflows`.
 
 ### Save to a server folder
 
 To enable **Save to server folder**, create a directory on the host and grant
-the scanservts service account write access. In Compose, add its mount to the
+the scape service account write access. In Compose, add its mount to the
 service's existing `volumes` list and configure the corresponding container
 path as an export root.
 
 ```yaml
 environment:
-  SCANSERVTS_SERVER_EXPORT_ROOTS: '["/exports"]'
+  SCAPE_SERVER_EXPORT_ROOTS: '["/exports"]'
 volumes:
-  - scanservts-data:/app/data/jobs
+  - scape-data:/app/data/jobs
   - ./exports:/exports
 ```
 
@@ -222,7 +233,7 @@ installation instructions, and the JavaScript contract.
 
 ### Legacy directory and command destinations
 
-Set `SCANSERVTS_WORKFLOWS` to a JSON object keyed by workflow ID. Each entry has a label and either a writable absolute directory or an absolute executable and argument array. Use the complete argument `{file}` for the generated export file. The temporary file exists until the command exits. Mount writable destinations into the container and grant the runtime user access. In a processing pipeline, these appear under **Export destination** with IDs of the form `legacy:<workflow-id>`. Each receives a single file, with multiple final files packaged as a ZIP.
+Set `SCAPE_WORKFLOWS` to a JSON object keyed by workflow ID. Each entry has a label and either a writable absolute directory or an absolute executable and argument array. Use the complete argument `{file}` for the generated export file. The temporary file exists until the command exits. Mount writable destinations into the container and grant the runtime user access. In a processing pipeline, these appear under **Export destination** with IDs of the form `legacy:<workflow-id>`. Each receives a single file, with multiple final files packaged as a ZIP.
 
 ```json
 {

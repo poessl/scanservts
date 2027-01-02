@@ -10,14 +10,14 @@ function dockerScript(name: string) {
 }
 
 test("container startup runs optional initializers before dropping privileges", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-init-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-init-"));
 	try {
 		const path = join(directory, "entrypoint.sh");
 		await copyFile(dockerScript("entrypoint.sh"), path);
 		for (const [name, script] of Object.entries({
 			id: 'echo "$TEST_UID"',
 			setpriv: 'printf "%s\n" "$HOME" "$@"',
-			"install-drivers.sh": 'printf "install %s\n" "$SCANSERVTS_DRIVERS"',
+			"install-drivers.sh": 'printf "install %s\n" "$SCAPE_DRIVERS"',
 			"custom.sh":
 				'echo custom; if [ -n "$TEST_INIT_STATUS" ]; then exit "$TEST_INIT_STATUS"; fi',
 		})) {
@@ -45,8 +45,8 @@ test("container startup runs optional initializers before dropping privileges", 
 		];
 		expect(run().stdout.trim().split("\n")).toEqual(node);
 		const init = {
-			SCANSERVTS_DRIVERS: "airscan",
-			SCANSERVTS_INIT_SCRIPT: join(directory, "custom.sh"),
+			SCAPE_DRIVERS: "airscan",
+			SCAPE_INIT_SCRIPT: join(directory, "custom.sh"),
 		};
 		expect(run(init).stdout.trim().split("\n")).toEqual([
 			"install airscan",
@@ -66,7 +66,7 @@ test("container startup runs optional initializers before dropping privileges", 
 });
 
 test("driver startup refreshes APT once and skips already installed packages", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-driver-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-driver-"));
 	try {
 		for (const [name, script] of Object.entries({
 			"apt-get":
@@ -85,7 +85,7 @@ test("driver startup refreshes APT once and skips already installed packages", a
 				env: {
 					PATH: [directory, process.env.PATH].join(delimiter),
 					TEST_STATE: directory,
-					SCANSERVTS_DRIVERS: drivers,
+					SCAPE_DRIVERS: drivers,
 				},
 			});
 		const invalid = run("airscan unknown");

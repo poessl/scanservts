@@ -3,7 +3,7 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive
 
 set -f
-set -- ${SCANSERVTS_DRIVERS:-}
+set -- ${SCAPE_DRIVERS:-}
 set +f
 for driver do
   case "$driver" in
@@ -33,7 +33,7 @@ install_packages() {
 
 enable_backend() {
   if ! grep -qsxF "$1" /etc/sane.d/dll.conf /etc/sane.d/dll.d/*; then
-    printf '%s\n' "$1" > "/etc/sane.d/dll.d/scanservts-$1.conf"
+    printf '%s\n' "$1" > "/etc/sane.d/dll.d/scape-$1.conf"
   fi
 }
 

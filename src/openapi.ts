@@ -524,7 +524,7 @@ const operations = {
 
 export const apiDescription = {
 	openapi: "3.1.0",
-	info: { title: "scanservts API", version: "0.1.0", description },
+	info: { title: "scape API", version: "0.1.0", description },
 	components: {
 		securitySchemes: { processingAdmin: { type: "http", scheme: "bearer" } },
 	},
@@ -553,7 +553,7 @@ export function apiReference() {
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>scanservts API reference</title>
+	<title>scape API reference</title>
 	<style>
 		:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
 		body { max-width: 55rem; margin: 0 auto; padding: 1rem; }
@@ -563,8 +563,8 @@ export function apiReference() {
 	</style>
 </head>
 <body>
-	<nav><a href="/">scanservts</a> · <a href="/openapi.json">OpenAPI JSON</a></nav>
-	<h1>scanservts API reference</h1>
+	<nav><a href="/">scape</a> · <a href="/openapi.json">OpenAPI JSON</a></nav>
+	<h1>scape API reference</h1>
 	<p>${description}</p>
 	${Object.entries(operations).flatMap(([path, methods]) =>
 		Object.entries(methods).map(

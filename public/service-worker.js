@@ -17,7 +17,7 @@ self.addEventListener("fetch", (event) => {
 		fetch(event.request).catch(
 			() =>
 				new Response(
-					'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>scanservts is unavailable</title><h1>scanservts is unavailable</h1><p>Connect to the scanner server and reload this page.</p><a href="/">Reload</a></html>',
+					'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>scape is unavailable</title><h1>scape is unavailable</h1><p>Connect to the scanner server and reload this page.</p><a href="/">Reload</a></html>',
 					{
 						status: 503,
 						headers: { "Content-Type": "text/html; charset=utf-8" },

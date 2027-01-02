@@ -10,10 +10,10 @@ notes=$2
 oci=$3
 source_archive=$4
 node scripts/release-notes.mjs "$version" --check
-[[ "${GITHUB_REPOSITORY:?}" == poessl/scanservts ]]
+[[ "${GITHUB_REPOSITORY:?}" == poessl/scape ]]
 image="ghcr.io/$GITHUB_REPOSITORY"
 asset="${source_archive##*/}"
-[[ "$asset" == "scanservts-$version-source.tar.gz" ]]
+[[ "$asset" == "scape-$version-source.tar.gz" ]]
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 

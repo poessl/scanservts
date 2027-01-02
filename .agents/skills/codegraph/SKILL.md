@@ -1,6 +1,6 @@
 ---
 name: codegraph
-description: Trace scanservts entry points and callers before changing existing code.
+description: Trace scape entry points and callers before changing existing code.
 ---
 
 Run `pnpm dlx @colbymchenry/codegraph@1.6.7 init --local-only` from the repository root on first use. Keep the generated `.codegraph/` index local.

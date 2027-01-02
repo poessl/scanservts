@@ -39,7 +39,7 @@ export async function runWorkflow(
 		await mkdir(workflow.directory, { recursive: true });
 		const id = randomUUID();
 		const destination = join(workflow.directory, `${id}-${file.name}`);
-		const staging = await mkdtemp(join(workflow.directory, ".scanservts-"));
+		const staging = await mkdtemp(join(workflow.directory, ".scape-"));
 		const input = join(staging, file.name);
 		try {
 			await writeFile(input, file.bytes, { mode: 0o600 });
@@ -49,7 +49,7 @@ export async function runWorkflow(
 		}
 		return;
 	}
-	const temp = await mkdtemp(join(tmpdir(), "scanservts-"));
+	const temp = await mkdtemp(join(tmpdir(), "scape-"));
 	try {
 		const input = join(temp, file.name);
 		await writeFile(input, file.bytes, { mode: 0o600 });

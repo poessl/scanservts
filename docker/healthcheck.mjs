@@ -1,6 +1,6 @@
 import { get } from "node:http";
 
-let host = process.env.SCANSERVTS_HOST || "127.0.0.1";
+let host = process.env.SCAPE_HOST || "127.0.0.1";
 if (host === "0.0.0.0") host = "127.0.0.1";
 if (host === "::") host = "::1";
 
