@@ -46,6 +46,7 @@ import {
 	fitsScanArea,
 	type ScannerProfiles,
 } from "./scanner-profiles.js";
+import { reportServerError } from "./server-diagnostics.js";
 import { WorkbenchFiles } from "./workbench-files.js";
 import {
 	type pageReferenceSchema,
@@ -53,6 +54,39 @@ import {
 	workbenchInputSchema,
 } from "./workbench-types.js";
 import { runWorkflow, type Workflows } from "./workflows.js";
+
+async function scannerOperation<T>(
+	run: () => Promise<T>,
+	context: { operation: string; scannerId?: string; source?: string },
+) {
+	try {
+		return { value: await run() };
+	} catch (error) {
+		const failure = error as { code?: string; killed?: boolean } | undefined;
+		const missing = failure?.code === "ENOENT";
+		const timedOut = failure?.killed || failure?.code === "ETIMEDOUT";
+		return {
+			problem: {
+				error: missing
+					? "The scanner backend is missing. Check that SANE is installed on the server."
+					: timedOut
+						? "The scanner did not respond in time. Check its connection and refresh scanners."
+						: context.scannerId
+							? "Could not open the scanner. Check its connection and access permissions, then refresh scanners."
+							: "Scanner backend is unavailable. Try refreshing scanners.",
+				...reportServerError(
+					missing
+						? "scanner-backend-missing"
+						: timedOut
+							? "scanner-timeout"
+							: "scanner-unavailable",
+					error,
+					context,
+				),
+			},
+		};
+	}
+}
 
 function fileDisposition(
 	name: string,
@@ -84,21 +118,22 @@ export function createApi(
 	const library = dataDirectory
 		? new Library(join(dataDirectory, "library"))
 		: undefined;
-	const unavailable = { error: "Scanner backend is unavailable." };
 	const loadedSources = new Map<string, SourceOptions[]>();
 	const listScanners = (refresh = false) =>
-		directory.list(refresh).catch(() => undefined);
+		scannerOperation(() => directory.list(refresh), { operation: "discover" });
 	const sourceCapabilities = (id: string, source?: string) =>
-		directory.capabilities(id, source).catch(() => undefined);
+		scannerOperation(() => directory.capabilities(id, source), {
+			operation: "read capabilities",
+			scannerId: id,
+			source,
+		});
 
-	async function allSourceOptions(id: string) {
-		if (directory.sourceOptions)
-			return directory.sourceOptions(id).catch(() => undefined);
-		const capabilities = await sourceCapabilities(id);
-		if (!capabilities) return;
+	async function allSourceOptions(id: string): Promise<SourceOptions[]> {
+		if (directory.sourceOptions) return directory.sourceOptions(id);
+		const capabilities = await directory.capabilities(id);
 		const result: SourceOptions[] = [];
 		for (const source of capabilities.sources) {
-			const settings = await sourceCapabilities(id, source.id);
+			const { value: settings } = await sourceCapabilities(id, source.id);
 			result.push({ ...source, options: settings?.options ?? null });
 		}
 		return result;
@@ -418,8 +453,8 @@ export function createApi(
 			),
 		)
 		.get("/api/scanners", async (c) => {
-			const scanners = await listScanners(true);
-			if (!scanners) return c.json(unavailable, 503);
+			const { value: scanners, problem } = await listScanners(true);
+			if (problem) return c.json(problem, 503);
 			const available = new Set(scanners.map(({ id }) => id));
 			for (const id of loadedSources.keys()) {
 				if (!available.has(id)) loadedSources.delete(id);
@@ -428,16 +463,20 @@ export function createApi(
 		})
 		.get("/api/scanners/:id/source-options", async (c) => {
 			const id = c.req.param("id");
-			const scanners = await listScanners();
-			if (!scanners) return c.json(unavailable, 503);
+			const { value: scanners, problem } = await listScanners();
+			if (problem) return c.json(problem, 503);
 			if (!scanners.some((scanner) => scanner.id === id)) {
 				loadedSources.delete(id);
 				return c.json({ error: "Scanner not found" }, 404);
 			}
-			const sources = await allSourceOptions(id);
-			if (!sources) {
+			const { value: sources, problem: optionsProblem } =
+				await scannerOperation(() => allSourceOptions(id), {
+					operation: "read sources",
+					scannerId: id,
+				});
+			if (optionsProblem) {
 				loadedSources.delete(id);
-				return c.json(unavailable, 503);
+				return c.json(optionsProblem, 503);
 			}
 			loadedSources.set(id, sources);
 			return c.json(
@@ -456,14 +495,15 @@ export function createApi(
 			zValidator("query", z.object({ source: z.string().optional() })),
 			async (c) => {
 				const id = c.req.param("id");
-				const scanners = await listScanners();
-				if (!scanners) return c.json(unavailable, 503);
+				const { value: scanners, problem } = await listScanners();
+				if (problem) return c.json(problem, 503);
 				if (!scanners.some((scanner) => scanner.id === id)) {
 					return c.json({ error: "Scanner not found" }, 404);
 				}
 				const source = c.req.valid("query").source;
-				const capabilities = await sourceCapabilities(id, source);
-				if (!capabilities) return c.json(unavailable, 503);
+				const { value: capabilities, problem: capabilitiesProblem } =
+					await sourceCapabilities(id, source);
+				if (capabilitiesProblem) return c.json(capabilitiesProblem, 503);
 				const { sources, options } = capabilities;
 				return c.json(
 					{
@@ -484,19 +524,25 @@ export function createApi(
 			if (cached) {
 				const cachedSource = cached.find(({ id }) => id === request.sourceId);
 				if (!cachedSource) return c.json({ error: "Invalid source" }, 400);
-				if (!cachedSource.options) return c.json(unavailable, 503);
+				if (!cachedSource.options)
+					return c.json(
+						{
+							error:
+								"Could not read settings for this source. Try refreshing scanners.",
+							code: "scan-source-unavailable",
+						},
+						503,
+					);
 				source = cachedSource;
 				options = cachedSource.options;
 			} else {
-				const scanners = await listScanners();
-				if (!scanners) return c.json(unavailable, 503);
+				const { value: scanners, problem } = await listScanners();
+				if (problem) return c.json(problem, 503);
 				if (!scanners.some(({ id }) => id === request.scannerId))
 					return c.json({ error: "Scanner not found" }, 404);
-				const capabilities = await sourceCapabilities(
-					request.scannerId,
-					request.sourceId,
-				);
-				if (!capabilities) return c.json(unavailable, 503);
+				const { value: capabilities, problem: capabilitiesProblem } =
+					await sourceCapabilities(request.scannerId, request.sourceId);
+				if (capabilitiesProblem) return c.json(capabilitiesProblem, 503);
 				source = capabilities.sources.find(({ id }) => id === request.sourceId);
 				if (!source) return c.json({ error: "Invalid source" }, 400);
 				options = capabilities.options;
@@ -515,12 +561,18 @@ export function createApi(
 						value,
 					)
 				) {
-					return c.json({ error: `Invalid option: ${id}` }, 400);
+					return c.json(
+						{ error: `Invalid option: ${id}`, code: "scan-option-invalid" },
+						400,
+					);
 				}
 			}
 			if (!fitsScanArea(configured.options, values)) {
 				return c.json(
-					{ error: "Scan area exceeds this source’s dimensions." },
+					{
+						error: "Scan area exceeds this source’s dimensions.",
+						code: "scan-area-invalid",
+					},
 					400,
 				);
 			}

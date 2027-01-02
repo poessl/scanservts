@@ -1580,6 +1580,7 @@ summary {
 	color: var(--accent);
 }
 .activity-entries [data-level="error"] > p,
+.scanner-status[data-level="error"],
 .processing-footer > p[role="alert"],
 .pipeline-type[data-invalid="true"],
 .pipeline-error,

@@ -66,6 +66,7 @@ import {
 import { PageStrip } from "./page-strip.js";
 import { type ExportPlan, exportPlanSchema } from "./processing-contracts.js";
 import type { ExportSetup } from "./processing-screen.js";
+import { responseError } from "./response-error.js";
 import { ScanArea } from "./scan-area.js";
 import {
 	fitPaper,
@@ -428,7 +429,15 @@ function ScanScreen() {
 	}, []);
 	const [discovering, setDiscovering] = useState(true);
 	const [readingCapabilities, setReadingCapabilities] = useState(false);
-	const [scannerStatus, setScannerStatus] = useState("");
+	const [{ message: scannerStatus, level: scannerLevel }, setScannerFeedback] =
+		useState<{
+			message: string;
+			level?: "warning" | "error";
+		}>({ message: "" });
+	const setScannerStatus = useCallback(
+		(message: string) => setScannerFeedback({ message }),
+		[],
+	);
 	const rememberedScanner = readPreference(scannerKey);
 	const scannerId =
 		device ??
@@ -969,7 +978,7 @@ function ScanScreen() {
 
 	const reportScanner = useCallback(
 		(message: string, level: "warning" | "error") => {
-			setScannerStatus(message);
+			setScannerFeedback({ message, level });
 			recordActivity(message, level);
 		},
 		[recordActivity],
@@ -982,14 +991,14 @@ function ScanScreen() {
 			.$get(undefined, { init: { signal: controller.signal } })
 			.then(async (response) => {
 				if (controller.signal.aborted) return;
-				if (response.status === 503) {
-					reportScanner(
-						"Scanner backend is unavailable. Try refreshing scanners.",
-						"error",
+				if (!response.ok) {
+					const message = await responseError(
+						response,
+						"Could not load scanners",
 					);
+					if (!controller.signal.aborted) reportScanner(message, "error");
 					return;
 				}
-				if (!response.ok) throw new Error();
 				const devices = await response.json();
 				if (controller.signal.aborted) return;
 				setScanners(devices);
@@ -1004,7 +1013,7 @@ function ScanScreen() {
 				if (!controller.signal.aborted) setDiscovering(false);
 			});
 		return () => controller.abort();
-	}, [discovering, reportScanner]);
+	}, [discovering, reportScanner, setScannerStatus]);
 
 	const configureDevice = useEffectEvent(
 		(availableSources: SourceOptions[]) => {
@@ -1053,14 +1062,14 @@ function ScanScreen() {
 			)
 			.then(async (response) => {
 				if (controller.signal.aborted) return;
-				if (response.status === 503) {
-					reportScanner(
-						"Scanner backend is unavailable. Try refreshing scanners.",
-						"error",
+				if (response.status !== 200) {
+					const message = await responseError(
+						response,
+						"Could not load scanner settings",
 					);
+					if (!controller.signal.aborted) reportScanner(message, "error");
 					return;
 				}
-				if (response.status !== 200) throw new Error();
 				const sources = await response.json();
 				if (controller.signal.aborted) return;
 				setCapabilities({ scannerId, sources });
@@ -1134,7 +1143,7 @@ function ScanScreen() {
 				setExporting(false);
 			}
 		},
-		[clearExported, recordActivity, reportScanner],
+		[clearExported, recordActivity, reportScanner, setScannerStatus],
 	);
 
 	const capturedMessage = useEffectEvent((number: number) =>
@@ -1234,12 +1243,11 @@ function ScanScreen() {
 							: mode === "preview"
 								? "Preview ready."
 								: capturedMessage(job.pageCount);
-				if (
-					job.state === "cancelled" ||
-					(mode === "continuous" && job.state === "failed")
-				)
-					setScannerStatus(message);
-				recordActivity(message, job.state === "failed" ? "error" : "info");
+				if (job.state === "failed") reportScanner(message, "error");
+				else {
+					if (job.state === "cancelled") setScannerStatus(message);
+					recordActivity(message);
+				}
 				finish();
 				if (job.state === "done" && result.length && exportPlan)
 					void exportCaptured(exportPlan, result, clearAfterExport === true);
@@ -1268,6 +1276,7 @@ function ScanScreen() {
 		recordActivity,
 		exportCaptured,
 		updateScan,
+		setScannerStatus,
 	]);
 
 	function clearAutoStart(startFeed = false) {
@@ -1324,7 +1333,10 @@ function ScanScreen() {
 			if (response.status === 503) {
 				setScanStatus("");
 				reportScanner(
-					"Scanner backend is unavailable. Try refreshing scanners.",
+					await responseError(
+						response,
+						"Scanner backend is unavailable. Try refreshing scanners.",
+					),
 					"error",
 				);
 				return;
@@ -1339,7 +1351,10 @@ function ScanScreen() {
 			}
 			if (response.status !== 202)
 				throw new Error(
-					"Could not start the scan. Check the scanner and settings.",
+					await responseError(
+						response,
+						"Could not start the scan. Check the scanner and settings.",
+					),
 				);
 			const { id } = await response.json();
 			if (mode === "preview") {
@@ -2119,7 +2134,15 @@ function ScanScreen() {
 							}}
 						></Button>
 					</header>
-					<p className={capturing ? "sr-only" : "scanner-status"} role="status">
+					<p
+						className={capturing ? "sr-only" : "scanner-status"}
+						role="status"
+						data-level={
+							capturing || discovering || loadingDevice
+								? undefined
+								: scannerLevel
+						}
+					>
 						{scannerMessage}
 					</p>
 					<fieldset

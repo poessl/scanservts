@@ -1292,13 +1292,18 @@ test("busy and unavailable scanners show different recovery guidance", async ({
 	for (const [status, message] of [
 		[409, "Scanner is busy. Wait for the current scan to finish."],
 		[503, "Scanner backend is unavailable. Try refreshing scanners."],
+		[400, "Scan area exceeds this source’s dimensions."],
 	] as const) {
 		if ((await disclosure.getAttribute("open")) !== null)
 			await disclosure.locator("summary").click();
 		await expect(disclosure).toHaveJSProperty("open", false);
 		await page.route(
 			"**/api/scans",
-			(route) => route.fulfill({ status, json: {} }),
+			(route) =>
+				route.fulfill({
+					status,
+					json: status === 400 ? { error: message } : {},
+				}),
 			{ times: 1 },
 		);
 		await scan.click();

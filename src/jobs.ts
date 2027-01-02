@@ -13,6 +13,7 @@ import type {
 	ScanRequest,
 	WaitForPaper,
 } from "./scanner.js";
+import { reportServerError } from "./server-diagnostics.js";
 
 const defaultFeedDisconnectTimeout = 5 * 60_000;
 
@@ -215,7 +216,12 @@ export class ScanJobs {
 						page,
 						{ ...defaultEdit, ...job.orientation },
 						request.autoCropPasses,
-					).catch(() => undefined);
+					).catch((error: unknown) => {
+						reportServerError("scan-auto-crop-failed", error, {
+							jobId: job.id,
+							index,
+						});
+					});
 					if (crop) {
 						job.crops[index] = crop;
 						await this.files?.saveStatus(
@@ -241,8 +247,16 @@ export class ScanJobs {
 			if (this.files) this.jobs.delete(job.id);
 		} catch (error) {
 			job.state = signal.aborted ? "cancelled" : "failed";
-			if (!signal.aborted)
+			if (!signal.aborted) {
+				reportServerError("scan-failed", error, {
+					jobId: job.id,
+					scannerId: request.scannerId,
+					source: request.sourceId,
+					mode: request.mode,
+					capturedPages: job.pageCount,
+				});
 				job.error = error instanceof Error ? error.message : "Scan failed";
+			}
 			await this.files
 				?.saveStatus(
 					job.id,
@@ -253,7 +267,10 @@ export class ScanJobs {
 					job.abandoned,
 				)
 				.then(() => this.jobs.delete(job.id))
-				.catch(() => {
+				.catch((error: unknown) => {
+					reportServerError("scan-status-write-failed", error, {
+						jobId: job.id,
+					});
 					job.error ??= "Could not save scan status.";
 				});
 		} finally {

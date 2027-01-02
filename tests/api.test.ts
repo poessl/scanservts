@@ -663,13 +663,19 @@ test("scanner routes distinguish backend failures from an empty device list", as
 	const discovery = await api.request("/api/scanners");
 	expect(discovery.status).toBe(503);
 	expect(await discovery.json()).toEqual({
-		error: "Scanner backend is unavailable.",
+		error: "Scanner backend is unavailable. Try refreshing scanners.",
+		code: "scanner-unavailable",
+		reference: expect.any(String),
 	});
 	available = true;
 	expect((await api.request("/api/scanners")).status).toBe(200);
-	expect((await api.request("/api/scanners/fake/capabilities")).status).toBe(
-		503,
-	);
+	const capabilities = await api.request("/api/scanners/fake/capabilities");
+	expect(capabilities.status).toBe(503);
+	expect(await capabilities.json()).toMatchObject({
+		error:
+			"Could not open the scanner. Check its connection and access permissions, then refresh scanners.",
+		code: "scanner-unavailable",
+	});
 	const empty = createApi(
 		{
 			...fakeScannerDirectory,

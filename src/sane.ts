@@ -15,6 +15,7 @@ import type {
 	SourceOptions,
 	WaitForPaper,
 } from "./scanner.js";
+import { reportServerError } from "./server-diagnostics.js";
 
 const exec = promisify(execFile);
 const saneStatusNoDocuments = 7;
@@ -330,7 +331,12 @@ export class SaneScanner implements ScannerDirectory, PageCapture {
 			const help =
 				source.id === defaultSource
 					? stdout
-					: await this.deviceHelp(id, source.id).catch(() => undefined);
+					: await this.deviceHelp(id, source.id).catch((error: unknown) => {
+							reportServerError("scan-source-unavailable", error, {
+								scannerId: id,
+								source: source.id,
+							});
+						});
 			result.push({ ...source, options: help ? parseSaneOptions(help) : null });
 		}
 		return result;
@@ -375,14 +381,21 @@ export class SaneScanner implements ScannerDirectory, PageCapture {
 				encoding: "buffer",
 				maxBuffer: 128 * 1024 * 1024,
 			});
-			const { closed } = watchCapture(capture.child, signal, 300_000);
+			const lifecycle = watchCapture(capture.child, signal, 300_000);
 			// Keep the job's scanner reservation until scanimage has actually exited.
 			const { stdout } = await capture
 				.catch((error) => {
 					signal.throwIfAborted();
-					throw error;
+					if (lifecycle.timedOut)
+						throw new Error("The scanner stopped responding.", {
+							cause: error,
+						});
+					throw new Error(
+						"Could not capture a page. Check the scanner and try again.",
+						{ cause: error },
+					);
 				})
-				.finally(() => closed);
+				.finally(() => lifecycle.closed);
 			signal.throwIfAborted();
 			if (!stdout.length) throw new Error("The scanner returned no page.");
 			yield { bytes: stdout, contentType: "image/png" as const };
