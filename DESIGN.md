@@ -1,6 +1,6 @@
-# scanservts layout
+# scape layout
 
-scanservts is a scanning workbench. The main path is to choose a scanner and source, scan or preview, check page order, and export. Keep the existing teal palette and use its accent for the main action and selected state.
+scape is a scanning workbench. The main path is to choose a scanner and source, scan or preview, check page order, and export. Keep the existing teal palette and use its accent for the main action and selected state.
 
 - Keep scanner selection, capture, and advanced options together. At 60rem and wider, keep advanced controls visible in the scanner rail beside the document workspace. Below that width, use a disclosure and stack setup before the document in reading and keyboard order. On phones, collapse setup while reviewing pages and keep capture, preview and the setup toggle in reach.
 - Keep Preview and Preview full in the same row below the primary scan actions. Show Preview full when the source reports scan width and height controls. Put Scan one sheet below the previews for feeder sources, then stack Scan & Export above Scan & Export & Clear. Enable both export actions once an export workflow is configured.

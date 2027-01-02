@@ -1,18 +1,18 @@
 {
-	"name": "scanservts",
-	"version": "0.0.2",
+	"name": "scape",
+	"version": "0.0.3",
 	"private": true,
 	"type": "module",
-	"description": "Scan, edit, and export documents from a browser using SANE.",
+	"description": "Scan from SANE-compatible devices, crop and arrange pages, and process and export documents with reusable workflows, all from your browser. scape is an AI-assisted rewrite of scanservjs.",
 	"author": "J. Poessl <j@poessl.dev>",
 	"license": "GPL-3.0-only",
-	"homepage": "https://github.com/poessl/scanservts",
+	"homepage": "https://github.com/poessl/scape",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/poessl/scanservts.git"
+		"url": "git+https://github.com/poessl/scape.git"
 	},
 	"bugs": {
-		"url": "https://github.com/poessl/scanservts/issues"
+		"url": "https://github.com/poessl/scape/issues"
 	},
 	"scripts": {
 		"dev": "rsbuild dev --port 5173",

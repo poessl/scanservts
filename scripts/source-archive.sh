@@ -12,7 +12,7 @@ revision=$2
 output=$3
 shift 3
 if ! [[ "$version" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ &&
-        "$revision" =~ ^[0-9a-f]{40}$ && "${output##*/}" == "scanservts-${version}-source.tar.gz" ]]; then
+        "$revision" =~ ^[0-9a-f]{40}$ && "${output##*/}" == "scape-${version}-source.tar.gz" ]]; then
   echo "Expected a stable version, full commit SHA and versioned archive filename." >&2
   exit 1
 fi
@@ -21,20 +21,20 @@ if [[ -n "$(git ls-tree "$revision" -- tasks.md)" ]]; then
   exit 1
 fi
 
-source_url="https://github.com/poessl/scanservts/releases/download/$version/${output##*/}"
+source_url="https://github.com/poessl/scape/releases/download/$version/${output##*/}"
 for image in "$@"; do
   labels=$(docker image inspect --format '{{json .Config.Labels}}' "$image")
   jq -e --arg version "$version" --arg revision "$revision" --arg url "$source_url" '
     .["org.opencontainers.image.version"] == $version and
     .["org.opencontainers.image.revision"] == $revision and
-    .["dev.poessl.scanservts.corresponding-source"] == $url
+    .["dev.poessl.scape.corresponding-source"] == $url
   ' <<<"$labels" > /dev/null
 done
 
 mkdir -p "$(dirname "$output")"
 stage=$(mktemp -d "$(dirname "$output")/.source.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-directory="scanservts-$version"
+directory="scape-$version"
 root="$stage/$directory"
 git archive --prefix="$directory/" "$revision" | tar -xf - -C "$stage"
 mkdir "$root/component-source"

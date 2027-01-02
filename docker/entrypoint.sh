@@ -1,16 +1,16 @@
 #!/bin/sh
 set -eu
 
-if [ -n "${SCANSERVTS_DRIVERS:-}${SCANSERVTS_INIT_SCRIPT:-}" ]; then
+if [ -n "${SCAPE_DRIVERS:-}${SCAPE_INIT_SCRIPT:-}" ]; then
   if [ "$(id -u)" != 0 ]; then
     echo "Driver installation and the init script require container root at startup." >&2
     exit 1
   fi
-  if [ -n "${SCANSERVTS_DRIVERS:-}" ]; then
+  if [ -n "${SCAPE_DRIVERS:-}" ]; then
     "$(dirname "$0")/install-drivers.sh"
   fi
-  if [ -n "${SCANSERVTS_INIT_SCRIPT:-}" ]; then
-    /bin/sh -- "$SCANSERVTS_INIT_SCRIPT"
+  if [ -n "${SCAPE_INIT_SCRIPT:-}" ]; then
+    /bin/sh -- "$SCAPE_INIT_SCRIPT"
   fi
 fi
 

@@ -72,8 +72,8 @@ jobs:
           TAG: ${{ steps.candidate.outputs.tag }}
           REVISION: ${{ github.event.workflow_run.head_sha }}
         run: |
-          git -c user.name='scanservts-release[bot]' \
-            -c user.email='scanservts-release[bot]@users.noreply.github.com' \
+          git -c user.name='scape-release[bot]' \
+            -c user.email='scape-release[bot]@users.noreply.github.com' \
             tag -a "$TAG" -m "Release $TAG" "$REVISION"
           git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
             -c push.followTags=false push origin "refs/tags/$TAG:refs/tags/$TAG"

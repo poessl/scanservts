@@ -10,8 +10,8 @@ An export runs in this order.
 
 ## Install a step
 
-- **From the filesystem.** Save a definition under `SCANSERVTS_DATA_DIR/processing/steps` as `<id>.yaml`, `<id>.yml`, or `<id>.json`. Include the JavaScript in the `source` field, as in the examples below. Use the same ID in the filename and inside the definition. The default Docker location is `/app/data/jobs/processing/steps` inside the container. The server reads this directory on demand. Reload the browser to see the updated catalog. Filesystem installation works without a processing admin token.
-- **From the browser.** Set `SCANSERVTS_PROCESSING_ADMIN_TOKEN` on the server. Open **Processing → Steps**, enter the token, and select **New step** or **Edit source**. Select **YAML** or **JSON**, put the definition fields in **Step definition**, and put the JavaScript from `source` in **JavaScript source**. Leave out the `source: |` line and remove the two spaces of YAML indentation. **Save and publish** installs the step on that instance. To rename it later, change its display label and keep its ID so existing workflows can still find it.
+- **From the filesystem.** Save a definition under `SCAPE_DATA_DIR/processing/steps` as `<id>.yaml`, `<id>.yml`, or `<id>.json`. Include the JavaScript in the `source` field, as in the examples below. Use the same ID in the filename and inside the definition. The default Docker location is `/app/data/jobs/processing/steps` inside the container. The server reads this directory on demand. Reload the browser to see the updated catalog. Filesystem installation works without a processing admin token.
+- **From the browser.** Set `SCAPE_PROCESSING_ADMIN_TOKEN` on the server. Open **Processing → Steps**, enter the token, and select **New step** or **Edit source**. Select **YAML** or **JSON**, put the definition fields in **Step definition**, and put the JavaScript from `source` in **JavaScript source**. Leave out the `source: |` line and remove the two spaces of YAML indentation. **Save and publish** installs the step on that instance. To rename it later, change its display label and keep its ID so existing workflows can still find it.
 
 Choose a unique ID of up to 64 characters using lowercase letters, digits, and hyphens, starting with a letter or digit. **Processing → Steps** shows accepted file types, a settings preview, and any invalid definition files.
 
@@ -64,7 +64,7 @@ In **Scan → Export**, choose **PNG** under **Output format**, add **Convert PN
 
 ## Custom export destination example
 
-Save this as `archive-webp.yaml`. Create a directory and set `SCANSERVTS_WEBP_EXPORT_DIR` to its absolute path in the server environment. This variable is read by the example script. In Docker, mount the directory in the container, pass the environment variable to the service, and grant the service account write access. Each export creates a new batch subfolder.
+Save this as `archive-webp.yaml`. Create a directory and set `SCAPE_WEBP_EXPORT_DIR` to its absolute path in the server environment. This variable is read by the example script. In Docker, mount the directory in the container, pass the environment variable to the service, and grant the service account write access. Each export creates a new batch subfolder.
 
 ```yaml
 id: archive-webp
@@ -81,9 +81,9 @@ source: |
   import { basename, isAbsolute, join } from "node:path";
 
   export default async function ({ files }) {
-    const root = process.env.SCANSERVTS_WEBP_EXPORT_DIR;
+    const root = process.env.SCAPE_WEBP_EXPORT_DIR;
     if (!root || !isAbsolute(root)) {
-      throw new Error("Set SCANSERVTS_WEBP_EXPORT_DIR to an absolute path.");
+      throw new Error("Set SCAPE_WEBP_EXPORT_DIR to an absolute path.");
     }
 
     const folder = await mkdtemp(join(root, "scan-"));

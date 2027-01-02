@@ -14,12 +14,12 @@ export default defineConfig({
 		command: "pnpm build && pnpm dev:api",
 		url: "http://localhost:3000/api/scanners",
 		env: {
-			SCANSERVTS_SCANNER: "fake",
-			SCANSERVTS_APP_NAME: "Office Scanner",
-			SCANSERVTS_PROCESSING_ADMIN_TOKEN: "playwright-processing-admin",
-			SCANSERVTS_EXPORT_DEFAULTS: '{"paper":"letter"}',
-			SCANSERVTS_DATA_DIR: "test-results/scanner-data",
-			SCANSERVTS_WORKFLOWS: JSON.stringify({
+			SCAPE_SCANNER: "fake",
+			SCAPE_APP_NAME: "Office Scanner",
+			SCAPE_PROCESSING_ADMIN_TOKEN: "playwright-processing-admin",
+			SCAPE_EXPORT_DEFAULTS: '{"paper":"letter"}',
+			SCAPE_DATA_DIR: "test-results/scanner-data",
+			SCAPE_WORKFLOWS: JSON.stringify({
 				outbox: {
 					kind: "directory",
 					label: "Test outbox",

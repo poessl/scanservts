@@ -65,7 +65,7 @@ test("SANE options parse driver flags, units and advanced annotations", () => {
 });
 
 test("export routes support directory and command workflows and surface failures", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-test-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-test-"));
 	try {
 		const marker = join(directory, "command.pdf");
 		const api = createApi(fakeScannerDirectory, fakePageCapture, {
@@ -171,7 +171,7 @@ test("job lifecycle retains pages after a jam, releases the scanner and supports
 });
 
 test("job files preserve pages after a server restart and expose interrupted scans", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-test-jobs-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-test-jobs-"));
 	try {
 		const api = createApi(fakeScannerDirectory, fakePageCapture, {}, directory);
 		const response = await api.request("/api/scans", {
@@ -259,7 +259,7 @@ test("job files preserve pages after a server restart and expose interrupted sca
 });
 
 test("multipass capture stores crop suggestions without changing original pages", async () => {
-	const root = await mkdtemp(join(tmpdir(), "scanservts-cropped-batch-"));
+	const root = await mkdtemp(join(tmpdir(), "scape-cropped-batch-"));
 	try {
 		const paper = await readFile(
 			new URL("./fixtures/auto-crop.png", import.meta.url),
@@ -524,7 +524,7 @@ test("other clients can discover a running scan until it finishes", async () => 
 });
 
 test("the library persists exported files and supports preview, rename, reopen and delete", async () => {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-test-library-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-test-library-"));
 	const output = join(directory, "sent");
 	const open = () =>
 		createApi(
@@ -546,9 +546,9 @@ test("the library persists exported files and supports preview, rename, reopen a
 		});
 		expect(imported.status).toBe(201);
 		const job = await imported.json();
-		const previousLanguage = process.env.SCANSERVTS_OCR_LANGUAGE;
+		const previousLanguage = process.env.SCAPE_OCR_LANGUAGE;
 		try {
-			process.env.SCANSERVTS_OCR_LANGUAGE = "scanservts_missing_test_language";
+			process.env.SCAPE_OCR_LANGUAGE = "scape_missing_test_language";
 			const failedExport = await api.request("/api/exports", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
@@ -562,9 +562,8 @@ test("the library persists exported files and supports preview, rename, reopen a
 				"configured language pack",
 			);
 		} finally {
-			if (previousLanguage === undefined)
-				delete process.env.SCANSERVTS_OCR_LANGUAGE;
-			else process.env.SCANSERVTS_OCR_LANGUAGE = previousLanguage;
+			if (previousLanguage === undefined) delete process.env.SCAPE_OCR_LANGUAGE;
+			else process.env.SCAPE_OCR_LANGUAGE = previousLanguage;
 		}
 		const exported = await open().request("/api/exports", {
 			method: "POST",
@@ -811,7 +810,7 @@ test("a feed expires five minutes after the last progress request and keeps its 
 });
 
 test("abandoned feed cleanup survives restart and preserves reopened scans and saved projects", async () => {
-	const root = await mkdtemp(join(tmpdir(), "scanservts-test-feed-cleanup-"));
+	const root = await mkdtemp(join(tmpdir(), "scape-test-feed-cleanup-"));
 	try {
 		const directory = join(root, "first");
 		const retention = 800;

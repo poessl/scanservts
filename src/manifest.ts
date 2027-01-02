@@ -1,7 +1,7 @@
 import { projectDescription } from "./project.js";
 
 export function appManifest(configuredName?: string) {
-	const name = configuredName?.trim().slice(0, 100) || "scanservts";
+	const name = configuredName?.trim().slice(0, 100) || "scape";
 	return {
 		id: "/",
 		name,

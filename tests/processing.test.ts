@@ -45,9 +45,7 @@ export default async ({ files, settings, outputDirectory }) => {
 };`;
 
 test("processing publishes trusted steps, saves chains, checks contracts and preserves workbench pages", async () => {
-	const directory = await mkdtemp(
-		join(tmpdir(), "scanservts-processing-test-"),
-	);
+	const directory = await mkdtemp(join(tmpdir(), "scape-processing-test-"));
 	const outbox = join(directory, "outbox");
 	const create = () =>
 		createApi(
@@ -368,9 +366,7 @@ test("the JavaScript worker terminates a step that overruns its timeout", async 
 });
 
 test("the built-in server folder destination writes only inside configured roots", async () => {
-	const directory = await mkdtemp(
-		join(tmpdir(), "scanservts-server-folder-test-"),
-	);
+	const directory = await mkdtemp(join(tmpdir(), "scape-server-folder-test-"));
 	const allowed = join(directory, "exports");
 	const folder = join(allowed, "invoices");
 	const outside = join(directory, "exports-other");

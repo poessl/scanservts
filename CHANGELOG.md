@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.0.3
+
+Pull this version with `docker pull ghcr.io/poessl/scape:v0.0.3`.
+
+- Rename the app, GitHub repository, and container image to scape.
+- Use `SCAPE_` for app settings and Docker build arguments. Reuse your existing data volume when upgrading.
+- Scan, edit, and export through the same browser workspace and saved workflows.
+
 ## v0.0.2
 
 Pull this version with `docker pull ghcr.io/poessl/scanservts:v0.0.2`.

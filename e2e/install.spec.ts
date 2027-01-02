@@ -161,7 +161,7 @@ test("about reports the running scanner backend and links to API docs", async ({
 	await expect(failures).not.toHaveValue(/diagnostic-probe-private-id/);
 	await page.getByRole("link", { name: "API reference" }).click();
 	await expect(
-		page.getByRole("heading", { name: "scanservts API reference" }),
+		page.getByRole("heading", { name: "scape API reference" }),
 	).toBeVisible();
 });
 

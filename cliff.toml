@@ -3,7 +3,7 @@ body = """
 {% if version %}
 ## {{ version }}
 
-Pull this version with `docker pull ghcr.io/poessl/scanservts:{{ version }}`.
+Pull this version with `docker pull ghcr.io/poessl/scape:{{ version }}`.
 {% else %}
 ## Unreleased
 {% endif -%}

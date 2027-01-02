@@ -21,7 +21,7 @@ export function readFeedDisconnectTimeout(value?: string) {
 	const seconds = Number(value);
 	if (!Number.isInteger(seconds) || seconds < 1 || seconds > 2_147_483)
 		throw new Error(
-			"SCANSERVTS_FEED_DISCONNECT_TIMEOUT_SECONDS must be an integer from 1 to 2147483.",
+			"SCAPE_FEED_DISCONNECT_TIMEOUT_SECONDS must be an integer from 1 to 2147483.",
 		);
 	return seconds * 1000;
 }
@@ -37,7 +37,7 @@ export function readAbandonedFeedRetention(value?: string) {
 		!Number.isSafeInteger(Date.now() + duration)
 	)
 		throw new Error(
-			"SCANSERVTS_ABANDONED_FEED_RETENTION_SECONDS must be a non-negative whole number of seconds in the supported date range.",
+			"SCAPE_ABANDONED_FEED_RETENTION_SECONDS must be a non-negative whole number of seconds in the supported date range.",
 		);
 	return duration || undefined;
 }

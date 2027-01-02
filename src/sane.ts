@@ -257,7 +257,9 @@ export class SaneScanner implements ScannerDirectory, PageCapture {
 			});
 			waiting.stderr.resume();
 			createInterface({ input: waiting.stdout }).on("line", (line) => {
-				if (line === "scanservts:heartbeat") lifecycle.activity();
+				if (line === "scape:heartbeat" || line === "scanservts:heartbeat") {
+					lifecycle.activity();
+				}
 			});
 			const exitCode = await lifecycle.closed;
 			signal.throwIfAborted();
@@ -386,7 +388,7 @@ export class SaneScanner implements ScannerDirectory, PageCapture {
 			yield { bytes: stdout, contentType: "image/png" as const };
 			return;
 		}
-		const temporary = await mkdtemp(join(tmpdir(), "scanservts-sane-"));
+		const temporary = await mkdtemp(join(tmpdir(), "scape-sane-"));
 		const count =
 			request.mode === "preview" ? 1 : request.mode === "single" ? 2 : 500;
 		const batch = spawn(

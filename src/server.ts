@@ -19,29 +19,26 @@ import { readPreviewDpi, readScannerProfiles } from "./scanner-profiles.js";
 import { readWorkflows } from "./workflows.js";
 
 const scanner =
-	process.env.SCANSERVTS_SCANNER === "sane"
+	process.env.SCAPE_SCANNER === "sane"
 		? new SaneScanner(
 				undefined,
-				readSaneDevices(process.env.SCANSERVTS_SANE_DEVICES),
-				process.env.SCANSERVTS_SENSOR_DIR ??
-					"/usr/local/lib/scanservts/sensors",
+				readSaneDevices(process.env.SCAPE_SANE_DEVICES),
+				process.env.SCAPE_SENSOR_DIR ?? "/usr/local/lib/scape/sensors",
 			)
 		: undefined;
 const api = createApi(
 	scanner ?? fakeScannerDirectory,
 	scanner ?? fakePageCapture,
-	readWorkflows(process.env.SCANSERVTS_WORKFLOWS),
-	process.env.SCANSERVTS_DATA_DIR ?? "./data/jobs",
-	readScannerProfiles(process.env.SCANSERVTS_SCANNER_PROFILES),
-	readExportDefaults(process.env.SCANSERVTS_EXPORT_DEFAULTS),
-	readPreviewDpi(process.env.SCANSERVTS_PREVIEW_DPI),
-	process.env.SCANSERVTS_PROCESSING_ADMIN_TOKEN,
-	readServerExportRoots(process.env.SCANSERVTS_SERVER_EXPORT_ROOTS),
-	readFeedDisconnectTimeout(
-		process.env.SCANSERVTS_FEED_DISCONNECT_TIMEOUT_SECONDS,
-	),
+	readWorkflows(process.env.SCAPE_WORKFLOWS),
+	process.env.SCAPE_DATA_DIR ?? "./data/jobs",
+	readScannerProfiles(process.env.SCAPE_SCANNER_PROFILES),
+	readExportDefaults(process.env.SCAPE_EXPORT_DEFAULTS),
+	readPreviewDpi(process.env.SCAPE_PREVIEW_DPI),
+	process.env.SCAPE_PROCESSING_ADMIN_TOKEN,
+	readServerExportRoots(process.env.SCAPE_SERVER_EXPORT_ROOTS),
+	readFeedDisconnectTimeout(process.env.SCAPE_FEED_DISCONNECT_TIMEOUT_SECONDS),
 	readAbandonedFeedRetention(
-		process.env.SCANSERVTS_ABANDONED_FEED_RETENTION_SECONDS,
+		process.env.SCAPE_ABANDONED_FEED_RETENTION_SECONDS,
 	),
 );
 const failures: string[] = [];
@@ -100,7 +97,7 @@ app.get("/about", async (c) => {
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>About scanservts</title>
+	<title>About scape</title>
 	<style>
 		:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
 		body { max-width: 46rem; margin: 0 auto; padding: 1rem; overflow-wrap: anywhere; }
@@ -110,8 +107,8 @@ app.get("/about", async (c) => {
 	</style>
 </head>
 <body>
-	<nav><a href="/">scanservts</a> · <a href="/api-docs">API reference</a></nav>
-	<h1>About scanservts</h1>
+	<nav><a href="/">scape</a> · <a href="/api-docs">API reference</a></nav>
+	<h1>About scape</h1>
 	<p>${projectDescription} <a href="${projectUrl}">Project on GitHub</a></p>
 	<p>Inspired by <a href="https://github.com/sbs20/scanservjs">scanservjs</a> and <a href="https://github.com/gutschke/scanservjs">the Gutschke fork</a>.</p>
 	<h2>Server diagnostics</h2>
@@ -129,7 +126,7 @@ app.get("/about", async (c) => {
 });
 
 app.get("/manifest.webmanifest", (c) =>
-	c.json(appManifest(process.env.SCANSERVTS_APP_NAME), 200, {
+	c.json(appManifest(process.env.SCAPE_APP_NAME), 200, {
 		"Content-Type": "application/manifest+json",
 	}),
 );
@@ -146,6 +143,6 @@ app.get("/", serveStatic({ path: "./dist/index.html" }));
 
 serve({
 	fetch: app.fetch,
-	hostname: process.env.SCANSERVTS_HOST,
+	hostname: process.env.SCAPE_HOST,
 	port: Number(process.env.PORT ?? 3000),
 });

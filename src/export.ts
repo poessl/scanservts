@@ -268,7 +268,7 @@ async function recognize(
 			"stdin",
 			"stdout",
 			"-l",
-			language || process.env.SCANSERVTS_OCR_LANGUAGE || "eng",
+			language || process.env.SCAPE_OCR_LANGUAGE || "eng",
 			...(format === "pdf" ? ["pdf"] : []),
 		]);
 	} catch (error) {

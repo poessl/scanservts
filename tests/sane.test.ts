@@ -9,7 +9,7 @@ import { readSaneDevices, SaneScanner } from "../src/sane.js";
 const { useFakeTimers: fakeTimers } = rstest;
 
 test("SANE adapter queries source-dependent settings and runs bounded duplex capture", async () => {
-	const temp = await mkdtemp(join(tmpdir(), "scanservts-test-sane-"));
+	const temp = await mkdtemp(join(tmpdir(), "scape-test-sane-"));
 	try {
 		const executable = join(temp, "scanimage");
 		const { value: fixture } = await fakePageCapture
@@ -217,13 +217,13 @@ if (args.includes("--formatted-device-list")) {
 });
 
 test("a sensor script that starts heartbeating is stopped if it goes silent", async () => {
-	const temp = await mkdtemp(join(tmpdir(), "scanservts-test-sensor-"));
+	const temp = await mkdtemp(join(tmpdir(), "scape-test-sensor-"));
 	const controller = new AbortController();
 	try {
 		await writeFile(
 			join(temp, "example"),
 			`#!${process.execPath}
-console.log("scanservts:heartbeat");
+console.log("scape:heartbeat");
 setInterval(() => {}, 1000);
 `,
 			{ mode: 0o700 },
@@ -251,7 +251,7 @@ setInterval(() => {}, 1000);
 });
 
 test("cancelling a scan waits for scanimage to terminate and releases the scanner", async () => {
-	const temp = await mkdtemp(join(tmpdir(), "scanservts-test-cancel-"));
+	const temp = await mkdtemp(join(tmpdir(), "scape-test-cancel-"));
 	try {
 		const executable = join(temp, "scanimage");
 		await writeFile(

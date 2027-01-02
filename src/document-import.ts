@@ -27,7 +27,7 @@ export async function renderPdfPages(
 	previewPage?: number,
 	previewSize = 800,
 ) {
-	const directory = await mkdtemp(join(tmpdir(), "scanservts-import-"));
+	const directory = await mkdtemp(join(tmpdir(), "scape-import-"));
 	try {
 		const file = join(directory, "input.pdf");
 		await writeFile(file, bytes, { mode: 0o600 });

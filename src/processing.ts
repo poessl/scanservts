@@ -149,7 +149,7 @@ const writeServerFile = `import { copyFile, mkdtemp, rename, rm } from "node:fs/
 import { join } from "node:path";
 const [folder, input, name] = process.argv.slice(1);
 if (process.cwd() !== folder) throw new Error("Export folder changed.");
-const staging = await mkdtemp(".scanservts-");
+const staging = await mkdtemp(".scape-");
 try {
 	const staged = join(staging, "file");
 	await copyFile(input, staged);
@@ -376,7 +376,7 @@ const input = JSON.parse(await readFile("request.json", "utf8"));
 await writeFile("result.json", JSON.stringify(await run(input) ?? {}));`;
 
 async function withTemporary<T>(run: (path: string) => Promise<T>) {
-	const path = await mkdtemp(join(tmpdir(), "scanservts-processing-"));
+	const path = await mkdtemp(join(tmpdir(), "scape-processing-"));
 	try {
 		return await run(path);
 	} finally {
