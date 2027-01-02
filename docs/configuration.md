@@ -220,10 +220,10 @@ volumes:
 
 After applying the Compose changes, choose **Save to server folder** in
 **Export destination**, select an **Export root**, and optionally enter an
-existing subfolder below it. The server verifies that the resolved destination
-stays inside the selected root. The destination writes one file and packages
-multiple final files as a ZIP. Each saved filename gets a unique prefix so
-repeat exports can coexist.
+subfolder below it. Scape creates missing subfolders when it exports a file
+and verifies that the resolved destination stays inside the selected root.
+The destination writes one file and packages multiple final files as a ZIP.
+Each saved filename gets a unique prefix so repeat exports can coexist.
 
 ### Step definitions
 
