@@ -10,11 +10,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { expect, rstest, test } from "@rstest/core";
+import { zipSync } from "fflate";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { createApi } from "../src/api.js";
 import { fakePageCapture, fakeScannerDirectory } from "../src/fake-scanner.js";
 import { parseSaneOptions } from "../src/sane.js";
 import { readScannerProfiles } from "../src/scanner-profiles.js";
+
+test("document import distinguishes unsupported files and ZIPs without images", async () => {
+	const api = createApi(fakeScannerDirectory, fakePageCapture);
+	for (const [bytes, code] of [
+		[Buffer.from("example"), "import-format-unsupported"],
+		[zipSync({ "example.txt": Buffer.from("example") }), "import-zip-empty"],
+	] as const) {
+		const response = await api.request("/api/imports", {
+			method: "POST",
+			body: Buffer.from(bytes),
+		});
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code,
+			error: expect.any(String),
+		});
+	}
+});
 
 test("SANE options parse driver flags, units and advanced annotations", () => {
 	const options = parseSaneOptions(

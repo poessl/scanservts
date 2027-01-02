@@ -1580,12 +1580,16 @@ summary {
 	color: var(--accent);
 }
 .activity-entries [data-level="error"] > p,
+.preview-status[data-level="error"],
 .scanner-status[data-level="error"],
 .processing-footer > p[role="alert"],
 .pipeline-type[data-invalid="true"],
 .pipeline-error,
 .step-settings .validation_error {
 	color: light-dark(#a52029, #ffafb2);
+}
+.preview-status[data-level="warning"] {
+	color: light-dark(#805000, #ffc66d);
 }
 .pipeline-type[data-invalid="true"] {
 	background: light-dark(#fce4e5, #50292d);

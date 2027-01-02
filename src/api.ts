@@ -12,6 +12,7 @@ import {
 } from "./api-contracts.js";
 import { detectDocumentCrop } from "./document-crop.js";
 import {
+	DocumentImportError,
 	importByteLimit,
 	importDocument,
 	renderPdfPages,
@@ -29,7 +30,7 @@ import { Library } from "./library.js";
 import { apiDescription, apiReference } from "./openapi.js";
 import { magick, renderPage } from "./page-edit.js";
 import { pageEditSchema } from "./page-edit-types.js";
-import { runPageTool } from "./page-tool.js";
+import { PageToolError, runPageTool } from "./page-tool.js";
 import { processingRoutes } from "./processing.js";
 import type { Pipeline } from "./processing-contracts.js";
 import type {
@@ -86,6 +87,46 @@ async function scannerOperation<T>(
 			},
 		};
 	}
+}
+
+function importFailure(error: unknown, context: Record<string, unknown> = {}) {
+	if (error instanceof DocumentImportError) {
+		const diagnostic = error.cause
+			? reportServerError(error.code, error.cause, context)
+			: { code: error.code };
+		return {
+			status: 422 as const,
+			problem: { error: error.message, ...diagnostic },
+		};
+	}
+	const failure = error as { code?: string; killed?: boolean } | undefined;
+	const missing =
+		error instanceof PageToolError
+			? error.reason === "missing"
+			: failure?.code === "ENOENT";
+	const timedOut =
+		error instanceof PageToolError
+			? error.reason === "timeout"
+			: failure?.killed;
+	return {
+		status: 503 as const,
+		problem: {
+			error: missing
+				? "A document converter is missing on the server. Check that ImageMagick and Poppler are installed."
+				: timedOut
+					? "Document conversion timed out. Try importing a smaller file."
+					: "Could not import the document. Check the Scape server logs for details.",
+			...reportServerError(
+				missing
+					? "import-converter-missing"
+					: timedOut
+						? "import-timeout"
+						: "import-failed",
+				error,
+				context,
+			),
+		},
+	};
 }
 
 function fileDisposition(
@@ -425,23 +466,22 @@ export function createApi(
 			"/api/imports",
 			bodyLimit({
 				maxSize: importByteLimit,
-				onError: (c) => c.json({ error: "Document exceeds 32 MiB." }, 413),
+				onError: (c) =>
+					c.json(
+						{ error: "Document exceeds 32 MiB.", code: "import-size-limit" },
+						413,
+					),
 			}),
 			async (c) => {
-				let pages: Awaited<ReturnType<typeof importDocument>>;
 				try {
-					pages = await importDocument(Buffer.from(await c.req.arrayBuffer()));
-				} catch {
-					return c.json(
-						{
-							error:
-								"Could not import document. Use a supported image, PDF, or image ZIP with up to 100 pages.",
-						},
-						422,
+					const pages = await importDocument(
+						Buffer.from(await c.req.arrayBuffer()),
 					);
+					return c.json(await jobs.addImported(pages), 201);
+				} catch (error) {
+					const { problem, status } = importFailure(error);
+					return c.json(problem, status);
 				}
-				const imported = await jobs.addImported(pages);
-				return c.json(imported, 201);
 			},
 		)
 

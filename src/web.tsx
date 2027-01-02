@@ -499,7 +499,10 @@ function ScanScreen() {
 	const recordActivity = activity.record;
 	const [scanStatus, setScanStatus] = useState("");
 	const [previewStatus, setPreviewStatus] = useState("");
-	const [importNotice, setImportNotice] = useState("");
+	const [importNotice, setImportNotice] = useState<{
+		message: string;
+		level: "warning" | "error";
+	}>();
 	const [libraryStatus, setLibraryStatus] = useState("");
 	const [dialogStatus, setDialogStatus] = useState("");
 	const [exportNotice, setExportNotice] = useState("");
@@ -1617,7 +1620,7 @@ function ScanScreen() {
 	async function importFiles(files: File[]) {
 		if (!files.length) return;
 		setImporting(true);
-		setImportNotice("");
+		setImportNotice(undefined);
 		const imported: ScanPage[] = [];
 		const failures: string[] = [];
 		try {
@@ -1627,15 +1630,11 @@ function ScanScreen() {
 						init: { body: file },
 					});
 					if (response.status !== 201) {
-						const body: unknown = await response.json().catch(() => undefined);
-						const message =
-							body &&
-							typeof body === "object" &&
-							"error" in body &&
-							typeof body.error === "string"
-								? body.error
-								: "";
-						failures.push(message ? `${file.name} (${t(message)})` : file.name);
+						const message = await responseError(
+							response,
+							"Could not import the document. Please try again.",
+						);
+						failures.push(`${file.name} (${t(message)})`);
 						continue;
 					}
 					const { id: jobId, pageCount } = await response.json();
@@ -1644,7 +1643,9 @@ function ScanScreen() {
 						imported.push({ ...page, url: originalUrl(page) });
 					}
 				} catch {
-					failures.push(file.name);
+					failures.push(
+						`${file.name} (${t("Could not reach the Scape server. Check your connection and try again.")})`,
+					);
 				}
 			}
 			if (imported.length) {
@@ -1656,8 +1657,9 @@ function ScanScreen() {
 			});
 			if (failures.length) {
 				const message = `${importedMessage} ${t("Could not import: {files}.", { files: failures.join(", ") })}`;
-				setImportNotice(message);
-				recordActivity(message, imported.length ? "warning" : "error");
+				const level = imported.length ? "warning" : "error";
+				setImportNotice({ message, level });
+				recordActivity(message, level);
 			} else recordActivity(importedMessage);
 		} finally {
 			setImporting(false);
@@ -2646,7 +2648,15 @@ function ScanScreen() {
 						</header>
 
 						{importing && <p role="status">{t("Importing documents…")}</p>}
-						{importNotice && <p className="preview-status">{importNotice}</p>}
+						{importNotice && (
+							<p
+								className="preview-status"
+								data-level={importNotice.level}
+								role={importNotice.level === "error" ? "alert" : "status"}
+							>
+								{importNotice.message}
+							</p>
+						)}
 						<input
 							hidden
 							ref={importInput}

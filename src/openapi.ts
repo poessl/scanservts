@@ -389,7 +389,9 @@ const operations = {
 			"Import a document into the editor",
 			{
 				201: result("Imported pages", imported),
-				422: result("Document could not be rendered", error),
+				413: result("Document exceeds the upload limit", error),
+				422: result("Unsupported, unreadable, or over-limit document", error),
+				503: result("Document conversion or storage unavailable", error),
 			},
 			{
 				required: true,
