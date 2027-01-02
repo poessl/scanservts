@@ -310,6 +310,18 @@ test("preview and capture a duplex batch with device controls", async ({
 		.getByRole("button", { name: "Save as project", exact: true })
 		.click();
 	await page.getByLabel("Project name").fill(name);
+	const projectError =
+		"One or more project pages are no longer available. Scan or import them again before saving.";
+	await page.route("**/api/workbenches", (route) =>
+		route.request().method() === "POST"
+			? route.fulfill({ status: 404, json: { error: projectError } })
+			: route.fallback(),
+	);
+	await page.getByRole("button", { name: "Save project", exact: true }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Save as project" }).getByRole("alert"),
+	).toHaveText(projectError);
+	await page.unroute("**/api/workbenches");
 	await page.getByRole("button", { name: "Save project", exact: true }).click();
 	await expect(activityStatus(page)).toHaveText(`Saved project: ${name}.`);
 	await selectPage(page, 2);
@@ -653,6 +665,17 @@ test("save, rename, reopen and delete an exported image", async ({
 	).toBeVisible();
 	await details.getByRole("button", { name: "Send saved file" }).click();
 	await page.getByLabel("Saved file workflow").selectOption("outbox");
+	const workflowError =
+		"This workflow is no longer available. Refresh the Library and choose another workflow.";
+	await page.route(
+		"**/api/library/*/workflow",
+		(route) => route.fulfill({ status: 404, json: { error: workflowError } }),
+		{ times: 1 },
+	);
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Send saved file" }).getByRole("alert"),
+	).toHaveText(workflowError);
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(
 		page.getByText("Export workflow completed.", { exact: true }),

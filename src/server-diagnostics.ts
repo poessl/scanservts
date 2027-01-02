@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { PageToolError } from "./page-tool.js";
 
-function errorDetails(error: unknown): unknown {
-	if (!(error instanceof Error)) return;
+function errorDetails(error: unknown, depth = 0): unknown {
+	if (!(error instanceof Error) || depth >= 4) return;
 	const failure = error as NodeJS.ErrnoException & {
 		stdout?: unknown;
 		stderr?: string | Buffer;
@@ -16,7 +16,7 @@ function errorDetails(error: unknown): unknown {
 			exitCode: error.exitCode,
 			signal: error.signal,
 			stderr: error.stderr,
-			cause: errorDetails(error.cause),
+			cause: errorDetails(error.cause, depth + 1),
 		};
 	}
 	if ("stdout" in failure || "stderr" in failure) {
@@ -30,8 +30,22 @@ function errorDetails(error: unknown): unknown {
 	return {
 		code: failure.code,
 		message: error.message.slice(0, 8192),
-		cause: errorDetails(error.cause),
+		cause: errorDetails(error.cause, depth + 1),
 	};
+}
+
+export function storageErrorMessage(error: unknown, fallback: string) {
+	switch ((error as NodeJS.ErrnoException | undefined)?.code) {
+		case "EACCES":
+		case "EPERM":
+		case "EROFS":
+			return "Scape cannot write to its data directory. Check the volume permissions and mount settings.";
+		case "ENOSPC":
+		case "EDQUOT":
+			return "Scape storage is full or over quota. Free some space and try again.";
+		default:
+			return fallback;
+	}
 }
 
 export function reportServerError(

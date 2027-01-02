@@ -243,7 +243,7 @@ function WorkflowLibrary({
 	const revision = editing?.revision ?? selected?.revision;
 	const name = editing?.name ?? selected?.name ?? "";
 	const pipeline = editing?.pipeline ?? selected?.pipeline ?? newPipeline();
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const compatible =
@@ -376,7 +376,10 @@ function WorkflowLibrary({
 			draftTitle={creating ? t("New workflow") : undefined}
 			feedback={
 				status && (
-					<p className="library-status" role="status">
+					<p
+						className="library-status"
+						role={level === "error" ? "alert" : "status"}
+					>
 						{t(status)}
 					</p>
 				)
@@ -532,7 +535,7 @@ function StepLibrary({
 	const [sourceDraft, setDraft] = useState<StepDraft>();
 	const [draftOwner, setDraftOwner] = useState("");
 	const draft = selected === draftOwner ? sourceDraft : undefined;
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const [preview, setPreview] = useState<Selection["settings"]>({});
 	const current = steps.find(({ id }) => id === selected);
@@ -737,7 +740,10 @@ function StepLibrary({
 						</p>
 					)}
 					{status && (
-						<p className="library-status" role="status">
+						<p
+							className="library-status"
+							role={level === "error" ? "alert" : "status"}
+						>
 							{t(status)}
 						</p>
 					)}

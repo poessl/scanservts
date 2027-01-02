@@ -577,9 +577,11 @@ test("the library persists exported files and supports preview, rename, reopen a
 				}),
 			});
 			expect(failedExport.status).toBe(503);
-			expect((await failedExport.json()).error).toContain(
-				"configured language pack",
-			);
+			expect(await failedExport.json()).toMatchObject({
+				error: expect.stringContaining("OCR language pack is unavailable"),
+				code: "export-ocr-failed",
+				reference: expect.any(String),
+			});
 		} finally {
 			if (previousLanguage === undefined) delete process.env.SCAPE_OCR_LANGUAGE;
 			else process.env.SCAPE_OCR_LANGUAGE = previousLanguage;
@@ -636,6 +638,15 @@ test("the library persists exported files and supports preview, rename, reopen a
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toMatch(/Résumé\.pdf$/);
 		expect(await readFile(join(output, sent[0]))).toEqual(downloadedBytes);
+		const missingWorkflow = await restarted.request(`${path}/workflow`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ workflowId: "removed" }),
+		});
+		expect(missingWorkflow.status).toBe(404);
+		expect(await missingWorkflow.json()).toMatchObject({
+			code: "library-workflow-missing",
+		});
 		expect(downloaded.getPageCount()).toBe(1);
 		expect(downloaded.getPage(0).getRotation().angle).toBe(90);
 		expect(
@@ -656,6 +667,15 @@ test("the library persists exported files and supports preview, rename, reopen a
 			204,
 		);
 		expect((await restarted.request(path)).status).toBe(404);
+		const missingFile = await restarted.request(`${path}/workflow`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ workflowId: "outbox" }),
+		});
+		expect(missingFile.status).toBe(404);
+		expect(await missingFile.json()).toMatchObject({
+			code: "library-file-missing",
+		});
 		expect((await restarted.request(path, { method: "DELETE" })).status).toBe(
 			404,
 		);

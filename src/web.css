@@ -1585,6 +1585,7 @@ summary {
 	color: var(--accent);
 }
 .activity-entries [data-level="error"] > p,
+.library-status[role="alert"],
 .preview-status[data-level="error"],
 .scanner-status[data-level="error"],
 .processing-footer > p[role="alert"],

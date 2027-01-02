@@ -47,7 +47,10 @@ import {
 	fitsScanArea,
 	type ScannerProfiles,
 } from "./scanner-profiles.js";
-import { reportServerError } from "./server-diagnostics.js";
+import {
+	reportServerError,
+	storageErrorMessage,
+} from "./server-diagnostics.js";
 import { WorkbenchFiles } from "./workbench-files.js";
 import {
 	type pageReferenceSchema,
@@ -59,6 +62,19 @@ import { runWorkflow, type Workflows } from "./workflows.js";
 const missingPage = {
 	error: "This page is no longer available. Scan or import it again.",
 	code: "scan-page-missing",
+};
+const missingSavedFile = {
+	error: "The saved file is no longer available. Refresh the Library.",
+	code: "library-file-missing",
+};
+const libraryUnavailable = {
+	error: "Library storage is unavailable. Check the Scape data volume.",
+	code: "library-unavailable",
+};
+const missingProjectPages = {
+	error:
+		"One or more project pages are no longer available. Scan or import them again before saving.",
+	code: "project-page-missing",
 };
 
 async function scannerOperation<T>(
@@ -134,6 +150,21 @@ function importFailure(error: unknown, context: Record<string, unknown> = {}) {
 	};
 }
 
+function workflowDeliveryFailure(
+	error: unknown,
+	workflowId?: string,
+	context: Record<string, unknown> = {},
+) {
+	return {
+		error:
+			"The workflow could not deliver this file. Check the destination and the Scape server logs.",
+		...reportServerError("workflow-delivery-failed", error, {
+			workflowId,
+			...context,
+		}),
+	};
+}
+
 function fileDisposition(
 	name: string,
 	disposition: "attachment" | "inline" = "attachment",
@@ -165,6 +196,13 @@ export function createApi(
 		? new Library(join(dataDirectory, "library"))
 		: undefined;
 	const loadedSources = new Map<string, SourceOptions[]>();
+	const readSavedFile = (id: string) =>
+		library?.read(id).catch((error: unknown) => ({
+			problem: {
+				...libraryUnavailable,
+				...reportServerError("library-read-failed", error, { id }),
+			},
+		}));
 	const listScanners = (refresh = false) =>
 		scannerOperation(() => directory.list(refresh), { operation: "discover" });
 	const sourceCapabilities = (id: string, source?: string) =>
@@ -352,7 +390,23 @@ export function createApi(
 				} catch (error) {
 					if (error instanceof RangeError)
 						return c.json({ error: "Preview page not found." }, 404);
-					return c.json({ error: "Could not render preview." }, 422);
+					return c.json(
+						{
+							error:
+								error instanceof DocumentImportError
+									? error.message
+									: pageToolMessage(
+											error,
+											"Could not render the preview. Download the file to open it separately.",
+										),
+							...reportServerError(
+								"library-preview-failed",
+								error,
+								c.req.param(),
+							),
+						},
+						422,
+					);
 				}
 			},
 		)
@@ -381,32 +435,50 @@ export function createApi(
 			async (c) => {
 				const { workflowId } = c.req.valid("json");
 				if (!Object.hasOwn(workflows, workflowId))
-					return c.json({ error: "Workflow not found" }, 404);
-				const file = await library?.read(c.req.param("id"));
-				if (!file) return c.json({ error: "File not found." }, 404);
+					return c.json(
+						{
+							error:
+								"This workflow is no longer available. Refresh the Library and choose another workflow.",
+							code: "library-workflow-missing",
+						},
+						404,
+					);
+				if (!library) return c.json(libraryUnavailable, 503);
+				const id = c.req.param("id");
+				const file = await readSavedFile(id);
+				if (!file) return c.json(missingSavedFile, 404);
+				if ("problem" in file) return c.json(file.problem, 503);
 				try {
 					await runWorkflow(workflows[workflowId], file);
 					return c.json({ saved: true }, 200);
-				} catch {
-					return c.json({ error: "Export workflow failed" }, 502);
+				} catch (error) {
+					return c.json(
+						workflowDeliveryFailure(error, workflowId, { id }),
+						502,
+					);
 				}
 			},
 		)
 
 		.post("/api/library/:id/import", async (c) => {
-			const file = await library?.read(c.req.param("id"));
-			if (!file) return c.json({ error: "File not found." }, 404);
+			if (!library) return c.json(libraryUnavailable, 503);
+			const id = c.req.param("id");
+			const file = await readSavedFile(id);
+			if (!file) return c.json(missingSavedFile, 404);
+			if ("problem" in file) return c.json(file.problem, 503);
+			if (file.size > importByteLimit)
+				return c.json(
+					{ error: "Document exceeds 32 MiB.", code: "import-size-limit" },
+					413,
+				);
 			try {
-				if (file.size > importByteLimit) throw new Error("File too large");
 				return c.json(
 					await jobs.addImported(await importDocument(file.bytes)),
 					201,
 				);
-			} catch {
-				return c.json(
-					{ error: "Could not open this file in the editor." },
-					422,
-				);
+			} catch (error) {
+				const { problem, status } = importFailure(error, { id });
+				return c.json(problem, status);
 			}
 		})
 
@@ -418,26 +490,48 @@ export function createApi(
 			zValidator("json", workbenchInputSchema),
 			async (c) => {
 				if (!workbenches || !jobFiles)
-					return c.json({ error: "Workbench storage is unavailable." }, 503);
+					return c.json(
+						{
+							error:
+								"Project storage is unavailable. Check the Scape data volume.",
+							code: "project-storage-unavailable",
+						},
+						503,
+					);
 				const input = c.req.valid("json");
-				for (const { jobId, index } of input.pages) {
-					if (!(await jobs.page(jobId, index)))
-						return c.json({ error: "Workbench page not found." }, 404);
+				try {
+					for (const { jobId, index } of input.pages) {
+						if (!(await jobs.page(jobId, index)))
+							return c.json(missingProjectPages, 404);
+					}
+					for (const id of new Set(input.pages.map(({ jobId }) => jobId))) {
+						if (!(await jobFiles.retain(id, true)))
+							return c.json(missingProjectPages, 404);
+					}
+					const saved = await workbenches.save(input);
+					return c.json(
+						{
+							id: saved.id,
+							name: saved.name,
+							savedAt: saved.savedAt,
+							pageCount: saved.pages.length,
+						},
+						201,
+					);
+				} catch (error) {
+					return c.json(
+						{
+							error: storageErrorMessage(
+								error,
+								"Could not save this project. Check the Scape server logs for details.",
+							),
+							...reportServerError("project-save-failed", error, {
+								pageCount: input.pages.length,
+							}),
+						},
+						503,
+					);
 				}
-				for (const id of new Set(input.pages.map(({ jobId }) => jobId))) {
-					if (!(await jobFiles.retain(id, true)))
-						return c.json({ error: "Workbench page not found." }, 404);
-				}
-				const saved = await workbenches.save(input);
-				return c.json(
-					{
-						id: saved.id,
-						name: saved.name,
-						savedAt: saved.savedAt,
-						pageCount: saved.pages.length,
-					},
-					201,
-				);
 			},
 		)
 		.get("/api/workbenches/:id", async (c) => {
@@ -742,27 +836,57 @@ export function createApi(
 				jpegQuality,
 				paper,
 			});
-			const captures = await renderExportInput(pages, format, options);
-			if (!captures) return c.json({ error: "Page not found" }, 404);
-			const result = await exportPages(captures, format, options).catch(
-				(error: unknown) => {
-					if (error instanceof OcrError) return error;
-					throw error;
-				},
-			);
-			if (result instanceof OcrError)
-				return c.json({ error: result.message }, 503);
+			let result: Awaited<ReturnType<typeof exportPages>>;
+			try {
+				const captures = await renderExportInput(pages, format, options);
+				if (!captures) return c.json(missingPage, 404);
+				result = await exportPages(captures, format, options);
+			} catch (error) {
+				return c.json(
+					{
+						error:
+							error instanceof OcrError
+								? error.message
+								: pageToolMessage(
+										error,
+										"Could not render the export. Try a different output format or check the Scape server logs.",
+									),
+						...reportServerError(
+							error instanceof OcrError
+								? "export-ocr-failed"
+								: "export-format-failed",
+							error,
+							{ format, pageCount: pages.length },
+						),
+					},
+					503,
+				);
+			}
 			if (baseName)
 				result.name =
 					baseName + result.name.slice(result.name.lastIndexOf("."));
-			if (saveToLibrary && library)
-				return c.json(await library.save(result), 201);
+			if (saveToLibrary && library) {
+				try {
+					return c.json(await library.save(result), 201);
+				} catch (error) {
+					return c.json(
+						{
+							error: storageErrorMessage(
+								error,
+								"Could not save to the Library. Check the Scape server logs for details.",
+							),
+							...reportServerError("library-save-failed", error),
+						},
+						503,
+					);
+				}
+			}
 			if (workflow) {
 				try {
 					await runWorkflow(workflow, result);
 					return c.json({ saved: true }, 200);
-				} catch {
-					return c.json({ error: "Export workflow failed" }, 502);
+				} catch (error) {
+					return c.json(workflowDeliveryFailure(error, workflowId), 502);
 				}
 			}
 			return new Response(new Uint8Array(result.bytes), {

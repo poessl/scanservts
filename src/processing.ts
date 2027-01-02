@@ -55,7 +55,10 @@ import {
 	stepId,
 	workflowInput,
 } from "./processing-contracts.js";
-import { reportServerError } from "./server-diagnostics.js";
+import {
+	reportServerError,
+	storageErrorMessage,
+} from "./server-diagnostics.js";
 import { runWorkflow, type Workflows } from "./workflows.js";
 
 const exec = promisify(execFile);
@@ -1132,7 +1135,13 @@ export function processingRoutes({
 								)
 							: {
 									code: "export-delivery-failed",
-									message: `Delivery failed in ${destination?.label ?? id}. Check the Scape server logs for details.`,
+									message:
+										id === "library"
+											? storageErrorMessage(
+													error,
+													"Could not save to the Library. Check the Scape server logs for details.",
+												)
+											: `Delivery failed in ${destination?.label ?? id}. Check the Scape server logs for details.`,
 								};
 					const stepIndex = pipeline.steps.length;
 					throw new ProcessingError(502, "destination", detail.message, id, {

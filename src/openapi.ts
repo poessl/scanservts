@@ -42,7 +42,13 @@ const result = (description: string, content?: Content) => ({
 	...(content && { content }),
 });
 const body = (schema: z.ZodType) => ({ required: true, content: json(schema) });
-const error = json(z.object({ error: z.string() }));
+const error = json(
+	z.object({
+		error: z.string(),
+		code: z.string().optional(),
+		reference: z.string().optional(),
+	}),
+);
 const uuid = z.uuid();
 const imported = json(z.object({ id: uuid, pageCount: z.number().int() }));
 const named = z.object({ id: z.string(), label: z.string() });
@@ -449,7 +455,11 @@ const operations = {
 		}),
 		post: operation(
 			"Save a workbench",
-			{ 201: result("Workbench summary", json(workbench)) },
+			{
+				201: result("Workbench summary", json(workbench)),
+				404: result("Project page not found", error),
+				503: result("Project storage unavailable", error),
+			},
 			body(workbenchInputSchema),
 		),
 	},
@@ -520,6 +530,7 @@ const operations = {
 				),
 				404: result("File or workflow not found", error),
 				502: result("Workflow failed", error),
+				503: result("Library storage unavailable", error),
 			},
 			body(runWorkflowRequest),
 		),
@@ -528,7 +539,10 @@ const operations = {
 	"/api/library/{id}/import": {
 		post: operation("Open a saved file in the editor", {
 			201: result("Imported pages", imported),
+			404: result("Saved file not found", error),
+			413: result("Document exceeds the import limit", error),
 			422: result("Document could not be rendered", error),
+			503: result("Document conversion or library storage unavailable", error),
 		}),
 	},
 };

@@ -509,7 +509,9 @@ function ScanScreen() {
 		message: string;
 		level: "warning" | "error";
 	}>();
-	const [libraryStatus, setLibraryStatus] = useState("");
+	const [{ message: libraryStatus, level: libraryLevel }, setLibraryFeedback] =
+		useState<{ message: string; level?: "info" | "error" }>({ message: "" });
+	const setLibraryStatus = (message: string) => setLibraryFeedback({ message });
 	const [dialogStatus, setDialogStatus] = useState("");
 	const [exportNotice, setExportNotice] = useState("");
 	const ratio = Number(scanParams.get("ratio"));
@@ -1516,6 +1518,7 @@ function ScanScreen() {
 
 	async function saveWorkbench() {
 		setWorkingWithSave(true);
+		setDialogStatus("");
 		try {
 			const response = await client.api.workbenches.$post({
 				json: {
@@ -1528,15 +1531,21 @@ function ScanScreen() {
 					})),
 				},
 			});
-			if (response.status !== 201) throw new Error();
+			if (response.status !== 201)
+				throw new Error(
+					await responseError(response, "Could not save this project."),
+				);
 			const saved = await response.json();
 			setSavedWorkbenches((items) => [saved, ...items]);
 			setSaveProjectOpen(false);
 			const message = t("Saved project: {name}.", { name: saved.name });
 			if (view === "library") reportLibrary(message);
 			else recordActivity(message);
-		} catch {
-			const message = "Could not save this project.";
+		} catch (error) {
+			const message =
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not save this project.";
 			setDialogStatus(message);
 			recordActivity(message, "error");
 		} finally {
@@ -1545,7 +1554,7 @@ function ScanScreen() {
 	}
 
 	function reportLibrary(message: string, level: "info" | "error" = "info") {
-		setLibraryStatus(message);
+		setLibraryFeedback({ message, level });
 		recordActivity(message, level);
 	}
 
@@ -1699,7 +1708,10 @@ function ScanScreen() {
 			const param = { id };
 			const route = client.api.library[":id"];
 			const response = await route.import.$post({ param });
-			if (response.status !== 201) throw new Error();
+			if (response.status !== 201)
+				throw new Error(
+					await responseError(response, "Could not open the saved file."),
+				);
 			const { id: jobId, pageCount } = await response.json();
 			const restored = Array.from({ length: pageCount }, (_, index) => {
 				const page = { id: `${jobId}-${index}`, jobId, index };
@@ -1712,8 +1724,13 @@ function ScanScreen() {
 			);
 			setPane("pages");
 			pushRoute("scan");
-		} catch {
-			reportLibrary("Could not open the saved file.", "error");
+		} catch (error) {
+			reportLibrary(
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not open the saved file.",
+				"error",
+			);
 		} finally {
 			setFileBusy(false);
 		}
@@ -1769,16 +1786,23 @@ function ScanScreen() {
 	async function sendSavedFile(workflowId: string) {
 		if (!selectedFile || !workflowId) return;
 		setExporting(true);
+		setDialogStatus("");
 		try {
 			const response = await client.api.library[":id"].workflow.$post({
 				param: { id: selectedFile },
 				json: { workflowId },
 			});
-			if (!response.ok) throw new Error();
+			if (!response.ok)
+				throw new Error(
+					await responseError(response, "Could not send the saved file."),
+				);
 			setFileDialog(undefined);
 			reportLibrary("Export workflow completed.");
-		} catch {
-			const message = "Could not send the saved file.";
+		} catch (error) {
+			const message =
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not send the saved file.";
 			setDialogStatus(message);
 			recordActivity(message, "error");
 		} finally {
@@ -1918,7 +1942,10 @@ function ScanScreen() {
 	const libraryFeedback = (
 		<>
 			{libraryStatus && (
-				<p className="library-status" role="status">
+				<p
+					className="library-status"
+					role={libraryLevel === "error" ? "alert" : "status"}
+				>
 					{t(libraryStatus)}
 				</p>
 			)}
@@ -3225,7 +3252,11 @@ function ScanScreen() {
 							{t("Send")}
 						</Button>
 					</form>
-					<p role="status">{t(dialogStatus)}</p>
+					{dialogStatus && (
+						<p className="pipeline-error" role="alert">
+							{t(dialogStatus)}
+						</p>
+					)}
 				</PanelDialog>
 			)}
 
@@ -3270,7 +3301,11 @@ function ScanScreen() {
 							{t("Save project")}
 						</Button>
 					</form>
-					<p role="status">{t(dialogStatus)}</p>
+					{dialogStatus && (
+						<p className="pipeline-error" role="alert">
+							{t(dialogStatus)}
+						</p>
+					)}
 				</PanelDialog>
 			)}
 		</AppShell>
