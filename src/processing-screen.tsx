@@ -113,12 +113,20 @@ function useProcessing(onActivity: RecordActivity) {
 }
 
 function useActivityStatus(onActivity: RecordActivity) {
-	const [status, setStatus] = useState("");
+	const [{ status, level }, setFeedback] = useState<{
+		status: string;
+		level?: Parameters<RecordActivity>[1];
+	}>({ status: "" });
 	const report: RecordActivity = (message, level) => {
-		setStatus(message);
+		setFeedback({ status: message, level });
 		onActivity(message, level);
 	};
-	return { status, setStatus, report };
+	return {
+		status,
+		level,
+		setStatus: (status: string) => setFeedback({ status }),
+		report,
+	};
 }
 
 function WorkflowName({
@@ -975,7 +983,7 @@ export function ScanExport({
 	const savedWorkflow = workflows.find(({ id }) => id === workflowId);
 	const filename = params.get("filename") ?? "";
 	const [saveName, setSaveName] = useState<string>();
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const running = useRef(false);
 	const [defaults, setDefaults] = useState(newPipeline);
@@ -1254,7 +1262,7 @@ export function ScanExport({
 						</form>
 					)}
 					<footer className="processing-footer">
-						<p role="status">{t(status)}</p>
+						<p role={level === "error" ? "alert" : "status"}>{t(status)}</p>
 						{saveName === undefined && (
 							<Button
 								icon={Save}

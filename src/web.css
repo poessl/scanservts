@@ -424,9 +424,6 @@ summary {
 .activity-entries :where([data-level="warning"] > p) > svg {
 	color: light-dark(#805000, #ffc66d);
 }
-.activity-entries :where([data-level="error"] > p) > svg {
-	color: light-dark(#a32335, #ffa0aa);
-}
 .activity-latest {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1582,6 +1579,8 @@ summary {
 	background: var(--accent-wash);
 	color: var(--accent);
 }
+.activity-entries [data-level="error"] > p,
+.processing-footer > p[role="alert"],
 .pipeline-type[data-invalid="true"],
 .pipeline-error,
 .step-settings .validation_error {

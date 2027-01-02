@@ -1,4 +1,5 @@
 import {
+	chmod,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -9,7 +10,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@rstest/core";
+import { expect, rs, test } from "@rstest/core";
 import { unzipSync } from "fflate";
 import { PDFDocument } from "pdf-lib";
 import { createApi } from "../src/api.js";
@@ -514,6 +515,32 @@ test("the built-in server folder destination writes only inside configured roots
 		expect(
 			new Uint8Array(await readFile(join(createdFolder, files[0]))),
 		).toEqual(new Uint8Array(await original.arrayBuffer()));
+
+		if (process.getuid && process.getuid() !== 0) {
+			await chmod(folder, 0o500);
+			const log = rs.spyOn(console, "error").mockImplementation(() => {});
+			try {
+				const rejected = await run({
+					root: allowed,
+					subpath: "invoices/blocked",
+				});
+				expect(rejected.status).toBe(502);
+				expect(await rejected.json()).toEqual({
+					error:
+						"Scape does not have permission to write to the server folder. Check the folder permissions for the Scape service account.",
+					stage: "destination",
+					stepId,
+				});
+				expect(log).toHaveBeenCalledWith("Export delivery failed.", {
+					destination: stepId,
+					folder: expect.stringMatching(/[/]invoices[/]blocked$/),
+					error: expect.stringContaining("EACCES"),
+				});
+			} finally {
+				log.mockRestore();
+				await chmod(folder, 0o700);
+			}
+		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

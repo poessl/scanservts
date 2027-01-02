@@ -161,7 +161,12 @@ async function resolveServerFolder(
 // Use a child with the verified folder as its working directory so writes use
 // that directory even if its pathname is replaced after the check.
 const writeServerFile = `import { copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { writeSync } from "node:fs";
 import { join } from "node:path";
+// Report the errno separately from Node's diagnostic on stderr.
+process.on("uncaughtExceptionMonitor", (error) => {
+	if (typeof error.code === "string") writeSync(1, error.code);
+});
 const [folder, input, name, ...missing] = process.argv.slice(1);
 if (process.cwd() !== folder) throw new Error("Export folder changed.");
 let expected = folder;
@@ -211,6 +216,21 @@ async function saveServerFile(
 		);
 	});
 	return name;
+}
+
+function serverFolderError(code?: string) {
+	switch (code) {
+		case "EACCES":
+		case "EPERM":
+			return "Scape does not have permission to write to the server folder. Check the folder permissions for the Scape service account.";
+		case "EROFS":
+			return "The server folder is mounted read-only. Check the export mount settings.";
+		case "ENOSPC":
+		case "EDQUOT":
+			return "The server folder is out of space or has reached its storage quota.";
+		default:
+			return "Could not save to the server folder. Check the Scape server logs for details.";
+	}
 }
 
 const builtins: CatalogStep[] = [
@@ -1021,11 +1041,19 @@ export function processingRoutes({
 						"Content-Type": file.type,
 						"Content-Disposition": disposition(file.name),
 					});
-				} catch {
+				} catch (error) {
+					const failure = error as { stdout?: string; stderr?: string };
+					console.error("Export delivery failed.", {
+						destination: id,
+						...(folder && { folder: join(folder.folder, ...folder.missing) }),
+						error: folder ? failure?.stderr?.trim() || error : error,
+					});
 					throw new ProcessingError(
 						502,
 						"destination",
-						`Delivery failed in ${destination?.label ?? id}.`,
+						folder
+							? serverFolderError(failure?.stdout?.trim())
+							: `Delivery failed in ${destination?.label ?? id}. Check the Scape server logs for details.`,
 						id,
 					);
 				}
