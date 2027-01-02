@@ -516,6 +516,36 @@ test("import a two-page PDF, merge with a scan, and export in workbench order", 
 	expect(file.subarray(0, 5).toString()).toBe("%PDF-");
 });
 
+test("import feedback identifies the failed file and keeps successfully imported pages", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const input = page.getByLabel("Import documents");
+	const corrupt = {
+		name: "broken.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("89504e470d0a1a0a", "hex"),
+	};
+	await input.setInputFiles(corrupt);
+	const failure =
+		"broken.png (Could not read this image. Check that the file opens and try again.)";
+	const error = page.locator('.preview-status[data-level="error"]');
+	await expect(error).toBeVisible();
+	await expect(error).toContainText(failure);
+	await input.setInputFiles([
+		corrupt,
+		{
+			name: "two-pages.pdf",
+			mimeType: "application/pdf",
+			buffer: await readFile("tests/fixtures/two-pages.pdf"),
+		},
+	]);
+	const notice = page.locator('.preview-status[data-level="warning"]');
+	await expect(notice).toContainText("Imported 2 pages.");
+	await expect(notice).toContainText(failure);
+	await expect(page.getByAltText(/Scanned page/)).toHaveCount(2);
+});
+
 test("automatic crop proposes a document boundary and saves it for export", async ({
 	page,
 }) => {
