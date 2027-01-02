@@ -87,7 +87,7 @@ function serverFolderStep(roots: string[]): CatalogStep {
 					type: "string",
 					title: "Subfolder",
 					description:
-						"Existing path below the export root, such as invoices/2026. Leave blank to use the root.",
+						"Path below the export root, such as invoices/2026. Missing folders are created on export. Leave blank to use the root.",
 					pattern: serverSubfolderPattern,
 					maxLength: 4096,
 				},
@@ -118,37 +118,63 @@ function within(root: string, folder: string) {
 }
 
 type ExportRoot = { configured: string; canonical: string };
+type ServerFolder = { folder: string; missing: string[] };
 
 async function resolveServerFolder(
 	roots: (ExportRoot | undefined)[],
 	{ root, subpath = "" }: Selection["settings"],
-) {
+): Promise<ServerFolder | undefined> {
 	const selected = roots.find((candidate) => candidate?.configured === root);
 	const relativeFolder = z
 		.string()
 		.regex(new RegExp(serverSubfolderPattern))
 		.safeParse(subpath);
 	if (!selected || !relativeFolder.success) return;
+	const parts = relativeFolder.data
+		.split(sep)
+		.filter((part) => part && part !== ".");
+	const missing: string[] = [];
 	try {
-		const actual = await realpath(
-			join(selected.configured, relativeFolder.data),
-		);
-		if (
-			within(selected.canonical, actual) &&
-			(await stat(actual)).isDirectory()
-		)
-			return actual;
+		while (true) {
+			const path = join(selected.configured, ...parts);
+			const entry = await lstat(path).catch((error: unknown) => {
+				if (!isMissing(error)) throw error;
+			});
+			if (entry) {
+				const folder = await realpath(path);
+				if (
+					within(selected.canonical, folder) &&
+					(await stat(folder)).isDirectory()
+				)
+					return { folder, missing: missing.reverse() };
+				return;
+			}
+			const part = parts.pop();
+			if (part === undefined) return;
+			missing.push(part);
+		}
 	} catch {
-		// Treat missing or inaccessible folders like other disallowed paths.
+		// Treat dangling links and inaccessible folders like other disallowed paths.
 	}
 }
 
 // Use a child with the verified folder as its working directory so writes use
 // that directory even if its pathname is replaced after the check.
-const writeServerFile = `import { copyFile, mkdtemp, rename, rm } from "node:fs/promises";
+const writeServerFile = `import { copyFile, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-const [folder, input, name] = process.argv.slice(1);
+const [folder, input, name, ...missing] = process.argv.slice(1);
 if (process.cwd() !== folder) throw new Error("Export folder changed.");
+let expected = folder;
+for (const part of missing) {
+	try {
+		await mkdir(part);
+	} catch (error) {
+		if (error.code !== "EEXIST") throw error;
+	}
+	process.chdir(part);
+	expected = join(expected, part);
+	if (process.cwd() !== expected) throw new Error("Export folder changed.");
+}
 const staging = await mkdtemp(".scape-");
 try {
 	const staged = join(staging, "file");
@@ -158,14 +184,26 @@ try {
 	await rm(staging, { recursive: true, force: true });
 }`;
 
-async function saveServerFile(folder: string, file: ExportFile) {
+async function saveServerFile(
+	{ folder, missing }: ServerFolder,
+	file: ExportFile,
+) {
 	const name = `${randomUUID()}-${fileNameSchema.parse(file.name)}`;
 	await withTemporary(async (path) => {
 		const input = join(path, "export");
 		await writeFile(input, file.bytes, { mode: 0o600 });
 		await exec(
 			process.execPath,
-			["--input-type=module", "--eval", writeServerFile, folder, input, name],
+			[
+				"--input-type=module",
+				"--eval",
+				writeServerFile,
+				"--",
+				folder,
+				input,
+				name,
+				...missing,
+			],
 			{
 				cwd: folder,
 				timeout: 30_000,
@@ -591,7 +629,7 @@ export function processingRoutes({
 			throw new ProcessingError(
 				422,
 				"configuration",
-				"Choose an existing folder under an allowed server export root.",
+				"Choose a folder under an allowed server export root.",
 				serverFolderId,
 			);
 		return folder;

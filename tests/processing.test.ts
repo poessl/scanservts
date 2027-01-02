@@ -371,6 +371,7 @@ test("the built-in server folder destination writes only inside configured roots
 	const folder = join(allowed, "invoices");
 	const outside = join(directory, "exports-other");
 	const second = join(directory, "second-root");
+	const missingRoot = join(directory, "missing-root");
 	const create = (roots: string[]) =>
 		createApi(
 			fakeScannerDirectory,
@@ -390,7 +391,9 @@ test("the built-in server folder destination writes only inside configured roots
 		await mkdir(second);
 		await symlink(second, join(allowed, "other-root"), "dir");
 		await symlink(outside, join(allowed, "redirect"), "dir");
-		const api = create([allowed, second]);
+		await symlink(join(outside, "missing"), join(allowed, "dangling"), "dir");
+		await writeFile(join(allowed, "file"), "");
+		const api = create([allowed, second, missingRoot]);
 		expect(
 			(await (await api.request(`${root}/catalog`)).json()).steps,
 		).toContainEqual(
@@ -398,7 +401,9 @@ test("the built-in server folder destination writes only inside configured roots
 				id: stepId,
 				settingsSchema: expect.objectContaining({
 					properties: expect.objectContaining({
-						root: expect.objectContaining({ enum: [allowed, second] }),
+						root: expect.objectContaining({
+							enum: [allowed, second, missingRoot],
+						}),
 					}),
 				}),
 			}),
@@ -429,6 +434,16 @@ test("the built-in server folder destination writes only inside configured roots
 			(await (await api.request(`${root}/workflows`)).json())[0].pipeline
 				.destination.settings,
 		).toEqual({ root: allowed, subpath: "invoices" });
+		const newFolderSettings = {
+			root: allowed,
+			subpath: "invoices/2026/january",
+		};
+		const saved = await post(`${root}/workflows`, {
+			name: "January invoices",
+			pipeline: pipeline(newFolderSettings),
+		});
+		expect(saved.status).toBe(201);
+		expect(await readdir(folder)).toEqual([]);
 		const started = await post("/api/scans", {
 			scannerId: "fake",
 			sourceId: "flatbed",
@@ -450,9 +465,12 @@ test("the built-in server folder destination writes only inside configured roots
 			});
 		for (const invalid of [
 			{ root: outside },
+			{ root: missingRoot, subpath: "new" },
 			{ root: allowed, subpath: "redirect" },
 			{ root: allowed, subpath: "other-root" },
-			{ root: allowed, subpath: "missing" },
+			{ root: allowed, subpath: "redirect/new/nested" },
+			{ root: allowed, subpath: "dangling/new" },
+			{ root: allowed, subpath: "file/new" },
 			{ root: allowed, subpath: outside },
 			{ root: allowed, subpath: "../exports-other" },
 			{ folder: outside },
@@ -474,22 +492,28 @@ test("the built-in server folder destination writes only inside configured roots
 		}
 		expect(await readdir(outside)).toEqual([]);
 		expect(await readdir(second)).toEqual([]);
-		const once = await run({ root: allowed, subpath: "invoices" });
-		expect(once.status).toBe(200);
-		expect(await once.json()).toMatchObject({
-			delivered: true,
-			message: expect.stringContaining("receipt.png"),
+		await expect(readdir(missingRoot)).rejects.toMatchObject({
+			code: "ENOENT",
 		});
-		expect((await run({ root: allowed, subpath: "invoices" })).status).toBe(
-			200,
-		);
-		const files = await readdir(folder);
+		const exports = await Promise.all([
+			run(newFolderSettings),
+			run(newFolderSettings),
+		]);
+		for (const result of exports) {
+			expect(result.status).toBe(200);
+			expect(await result.json()).toMatchObject({
+				delivered: true,
+				message: expect.stringContaining("receipt.png"),
+			});
+		}
+		const createdFolder = join(allowed, newFolderSettings.subpath);
+		const files = await readdir(createdFolder);
 		expect(files).toHaveLength(2);
 		expect(files.every((name) => name.endsWith("-receipt.png"))).toBe(true);
 		const original = await api.request(`/api/jobs/${id}/pages/0`);
-		expect(new Uint8Array(await readFile(join(folder, files[0])))).toEqual(
-			new Uint8Array(await original.arrayBuffer()),
-		);
+		expect(
+			new Uint8Array(await readFile(join(createdFolder, files[0]))),
+		).toEqual(new Uint8Array(await original.arrayBuffer()));
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
