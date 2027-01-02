@@ -59,8 +59,34 @@ app.use("/api/*", async (c, next) => {
 	if (c.res.status < 400) return;
 	const area = c.req.path.split("/")[2];
 	if (!areas.has(area)) return;
+	const problem: unknown = c.res.headers
+		.get("Content-Type")
+		?.startsWith("application/json")
+		? await c.res
+				.clone()
+				.json()
+				.catch(() => undefined)
+		: undefined;
+	const code =
+		problem &&
+		typeof problem === "object" &&
+		"code" in problem &&
+		typeof problem.code === "string" &&
+		/^[a-z-]{1,60}$/.test(problem.code)
+			? `  ${problem.code}`
+			: "";
+	const reference =
+		problem &&
+		typeof problem === "object" &&
+		"reference" in problem &&
+		typeof problem.reference === "string" &&
+		/^[a-f0-9-]{36}$/.test(problem.reference)
+			? `  ${problem.reference}`
+			: "";
 	if (failures.length === 30) failures.shift();
-	failures.push(`${new Date().toISOString()}  ${area}  HTTP ${c.res.status}`);
+	failures.push(
+		`${new Date().toISOString()}  ${area}  HTTP ${c.res.status}${code}${reference}`,
+	);
 });
 app.route("/", api);
 

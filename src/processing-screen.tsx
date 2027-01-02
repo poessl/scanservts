@@ -43,16 +43,12 @@ import {
 	type StepDraft,
 	stepDefinition,
 } from "./processing-contracts.js";
+import { responseError } from "./response-error.js";
 import { Button, ConfirmButton } from "./ui.js";
 import type { pageReferenceSchema } from "./workbench-types.js";
 
 const client = hc<Api>(window.location.origin);
 const api = client.api.processing;
-
-async function responseError(response: Response, fallback: string) {
-	const payload = await response.json().catch(() => undefined);
-	return typeof payload?.error === "string" ? payload.error : fallback;
-}
 
 function useProcessing(onActivity: RecordActivity) {
 	const [steps, setSteps] = useState<CatalogStep[]>();
