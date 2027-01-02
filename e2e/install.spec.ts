@@ -149,6 +149,16 @@ test("about reports the running scanner backend and links to API docs", async ({
 		"/api/jobs/diagnostic-probe-private-id",
 	);
 	expect(missing.status()).toBe(404);
+	const corruptImage = await page.request.post("/api/imports", {
+		headers: { "Content-Type": "application/octet-stream" },
+		data: Buffer.from("89504e470d0a1a0a", "hex"),
+	});
+	expect(corruptImage.status()).toBe(422);
+	const diagnostic = await corruptImage.json();
+	expect(diagnostic).toMatchObject({
+		code: "import-image-unreadable",
+		reference: expect.any(String),
+	});
 	await openSettings(page);
 	await page.getByRole("link", { name: "About", exact: true }).click();
 	await expect(
@@ -158,6 +168,11 @@ test("about reports the running scanner backend and links to API docs", async ({
 	await expect(page.getByText("ImageMagick", { exact: true })).toBeVisible();
 	const failures = page.getByRole("textbox", { name: "Recent API failures" });
 	await expect(failures).toHaveValue(/jobs {2}HTTP 404/);
+	await expect(failures).toHaveValue(
+		new RegExp(
+			`imports  HTTP 422  import-image-unreadable  ${diagnostic.reference}`,
+		),
+	);
 	await expect(failures).not.toHaveValue(/diagnostic-probe-private-id/);
 	await page.getByRole("link", { name: "API reference" }).click();
 	await expect(

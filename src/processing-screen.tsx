@@ -43,16 +43,12 @@ import {
 	type StepDraft,
 	stepDefinition,
 } from "./processing-contracts.js";
+import { readApiProblem, responseError } from "./response-error.js";
 import { Button, ConfirmButton } from "./ui.js";
 import type { pageReferenceSchema } from "./workbench-types.js";
 
 const client = hc<Api>(window.location.origin);
 const api = client.api.processing;
-
-async function responseError(response: Response, fallback: string) {
-	const payload = await response.json().catch(() => undefined);
-	return typeof payload?.error === "string" ? payload.error : fallback;
-}
 
 function useProcessing(onActivity: RecordActivity) {
 	const [steps, setSteps] = useState<CatalogStep[]>();
@@ -113,12 +109,20 @@ function useProcessing(onActivity: RecordActivity) {
 }
 
 function useActivityStatus(onActivity: RecordActivity) {
-	const [status, setStatus] = useState("");
+	const [{ status, level }, setFeedback] = useState<{
+		status: string;
+		level?: Parameters<RecordActivity>[1];
+	}>({ status: "" });
 	const report: RecordActivity = (message, level) => {
-		setStatus(message);
+		setFeedback({ status: message, level });
 		onActivity(message, level);
 	};
-	return { status, setStatus, report };
+	return {
+		status,
+		level,
+		setStatus: (status: string) => setFeedback({ status }),
+		report,
+	};
 }
 
 function WorkflowName({
@@ -239,7 +243,7 @@ function WorkflowLibrary({
 	const revision = editing?.revision ?? selected?.revision;
 	const name = editing?.name ?? selected?.name ?? "";
 	const pipeline = editing?.pipeline ?? selected?.pipeline ?? newPipeline();
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const [creating, setCreating] = useState(false);
 	const compatible =
@@ -372,7 +376,10 @@ function WorkflowLibrary({
 			draftTitle={creating ? t("New workflow") : undefined}
 			feedback={
 				status && (
-					<p className="library-status" role="status">
+					<p
+						className="library-status"
+						role={level === "error" ? "alert" : "status"}
+					>
 						{t(status)}
 					</p>
 				)
@@ -528,7 +535,7 @@ function StepLibrary({
 	const [sourceDraft, setDraft] = useState<StepDraft>();
 	const [draftOwner, setDraftOwner] = useState("");
 	const draft = selected === draftOwner ? sourceDraft : undefined;
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const [preview, setPreview] = useState<Selection["settings"]>({});
 	const current = steps.find(({ id }) => id === selected);
@@ -733,7 +740,10 @@ function StepLibrary({
 						</p>
 					)}
 					{status && (
-						<p className="library-status" role="status">
+						<p
+							className="library-status"
+							role={level === "error" ? "alert" : "status"}
+						>
 							{t(status)}
 						</p>
 					)}
@@ -908,12 +918,15 @@ function StepLibrary({
 
 type ExportPage = (typeof pageReferenceSchema)["_output"];
 
+class ExportFailure extends Error {
+	constructor(readonly problem: Awaited<ReturnType<typeof readApiProblem>>) {
+		super(problem.error ?? "Could not export the scanned pages.");
+	}
+}
+
 export async function exportPages(plan: ExportPlan, pages: ExportPage[]) {
 	const response = await api.export.$post({ json: { ...plan, pages } });
-	if (!response.ok)
-		throw new Error(
-			await responseError(response, "Could not export the scanned pages."),
-		);
+	if (!response.ok) throw new ExportFailure(await readApiProblem(response));
 	if (response.status === 201) return "Export saved to files.";
 	if (plan.pipeline.destination.id === "download") {
 		const url = URL.createObjectURL(await response.blob());
@@ -975,7 +988,8 @@ export function ScanExport({
 	const savedWorkflow = workflows.find(({ id }) => id === workflowId);
 	const filename = params.get("filename") ?? "";
 	const [saveName, setSaveName] = useState<string>();
-	const { status, setStatus, report } = useActivityStatus(onActivity);
+	const [failedPosition, setFailedPosition] = useState<number | "format">();
+	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const running = useRef(false);
 	const [defaults, setDefaults] = useState(newPipeline);
@@ -1089,6 +1103,7 @@ export function ScanExport({
 		running.current = true;
 		setBusy(true);
 		onBusy(true);
+		setFailedPosition(undefined);
 		setStatus("Preparing export…");
 		try {
 			report(
@@ -1099,6 +1114,18 @@ export function ScanExport({
 			);
 			if (clear) onClear();
 		} catch (error) {
+			if (error instanceof ExportFailure) {
+				const { stage, stepId, stepIndex } = error.problem;
+				const position =
+					stepIndex ??
+					[...pipeline.steps, pipeline.destination].findIndex(
+						({ id }) => id === stepId,
+					);
+				if (stage === "format") setFailedPosition("format");
+				else if (stage === "destination")
+					setFailedPosition(pipeline.steps.length);
+				else if (position >= 0) setFailedPosition(position);
+			}
 			report(
 				error instanceof Error
 					? error.message
@@ -1177,6 +1204,7 @@ export function ScanExport({
 										selectExportWorkflow(params, event.target.value),
 									);
 									setSaveName(undefined);
+									setFailedPosition(undefined);
 									setStatus("");
 								}}
 							>
@@ -1217,11 +1245,14 @@ export function ScanExport({
 					<PipelineEditor
 						pipeline={pipeline}
 						catalog={steps}
-						change={(next) =>
+						change={(next) => {
+							if (failedPosition !== undefined) setStatus("");
+							setFailedPosition(undefined);
 							updateParams((params) =>
 								writeExportPipeline(params, next, savedWorkflow),
-							)
-						}
+							);
+						}}
+						failedPosition={failedPosition}
 						pageCount={pages.length || undefined}
 						preferredImage={preferredImage}
 						disabled={busy}
@@ -1254,7 +1285,7 @@ export function ScanExport({
 						</form>
 					)}
 					<footer className="processing-footer">
-						<p role="status">{t(status)}</p>
+						<p role={level === "error" ? "alert" : "status"}>{t(status)}</p>
 						{saveName === undefined && (
 							<Button
 								icon={Save}

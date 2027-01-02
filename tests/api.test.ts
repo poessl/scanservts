@@ -10,11 +10,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { expect, rstest, test } from "@rstest/core";
+import { zipSync } from "fflate";
 import { PDFDocument, PDFName } from "pdf-lib";
 import { createApi } from "../src/api.js";
 import { fakePageCapture, fakeScannerDirectory } from "../src/fake-scanner.js";
 import { parseSaneOptions } from "../src/sane.js";
 import { readScannerProfiles } from "../src/scanner-profiles.js";
+
+test("document import distinguishes unsupported files and ZIPs without images", async () => {
+	const api = createApi(fakeScannerDirectory, fakePageCapture);
+	for (const [bytes, code] of [
+		[Buffer.from("example"), "import-format-unsupported"],
+		[zipSync({ "example.txt": Buffer.from("example") }), "import-zip-empty"],
+	] as const) {
+		const response = await api.request("/api/imports", {
+			method: "POST",
+			body: Buffer.from(bytes),
+		});
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({
+			code,
+			error: expect.any(String),
+		});
+	}
+});
 
 test("SANE options parse driver flags, units and advanced annotations", () => {
 	const options = parseSaneOptions(
@@ -558,9 +577,11 @@ test("the library persists exported files and supports preview, rename, reopen a
 				}),
 			});
 			expect(failedExport.status).toBe(503);
-			expect((await failedExport.json()).error).toContain(
-				"configured language pack",
-			);
+			expect(await failedExport.json()).toMatchObject({
+				error: expect.stringContaining("OCR language pack is unavailable"),
+				code: "export-ocr-failed",
+				reference: expect.any(String),
+			});
 		} finally {
 			if (previousLanguage === undefined) delete process.env.SCAPE_OCR_LANGUAGE;
 			else process.env.SCAPE_OCR_LANGUAGE = previousLanguage;
@@ -617,6 +638,15 @@ test("the library persists exported files and supports preview, rename, reopen a
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toMatch(/Résumé\.pdf$/);
 		expect(await readFile(join(output, sent[0]))).toEqual(downloadedBytes);
+		const missingWorkflow = await restarted.request(`${path}/workflow`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ workflowId: "removed" }),
+		});
+		expect(missingWorkflow.status).toBe(404);
+		expect(await missingWorkflow.json()).toMatchObject({
+			code: "library-workflow-missing",
+		});
 		expect(downloaded.getPageCount()).toBe(1);
 		expect(downloaded.getPage(0).getRotation().angle).toBe(90);
 		expect(
@@ -637,6 +667,15 @@ test("the library persists exported files and supports preview, rename, reopen a
 			204,
 		);
 		expect((await restarted.request(path)).status).toBe(404);
+		const missingFile = await restarted.request(`${path}/workflow`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ workflowId: "outbox" }),
+		});
+		expect(missingFile.status).toBe(404);
+		expect(await missingFile.json()).toMatchObject({
+			code: "library-file-missing",
+		});
 		expect((await restarted.request(path, { method: "DELETE" })).status).toBe(
 			404,
 		);
@@ -663,13 +702,19 @@ test("scanner routes distinguish backend failures from an empty device list", as
 	const discovery = await api.request("/api/scanners");
 	expect(discovery.status).toBe(503);
 	expect(await discovery.json()).toEqual({
-		error: "Scanner backend is unavailable.",
+		error: "Scanner backend is unavailable. Try refreshing scanners.",
+		code: "scanner-unavailable",
+		reference: expect.any(String),
 	});
 	available = true;
 	expect((await api.request("/api/scanners")).status).toBe(200);
-	expect((await api.request("/api/scanners/fake/capabilities")).status).toBe(
-		503,
-	);
+	const capabilities = await api.request("/api/scanners/fake/capabilities");
+	expect(capabilities.status).toBe(503);
+	expect(await capabilities.json()).toMatchObject({
+		error:
+			"Could not open the scanner. Check its connection and access permissions, then refresh scanners.",
+		code: "scanner-unavailable",
+	});
 	const empty = createApi(
 		{
 			...fakeScannerDirectory,

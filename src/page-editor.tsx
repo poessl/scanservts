@@ -3,6 +3,7 @@ import {
 	Crop,
 	FlipHorizontal2,
 	FlipVertical2,
+	RefreshCw,
 	RotateCcw,
 	RotateCw,
 	ScanLine,
@@ -83,8 +84,12 @@ export function PageEditor({
 	const [angleInput, setAngleInput] = useState(String(initial.angle));
 	const [image, setImage] = useState(source);
 	const [error, setError] = useState("");
+	const [previewAttempt, setPreviewAttempt] = useState(0);
 	const [detecting, setDetecting] = useState(false);
-	const [cropStatus, setCropStatus] = useState("");
+	const [{ message: cropStatus, failed: cropFailed }, setCropFeedback] =
+		useState({ message: "", failed: false });
+	const setCropStatus = (message: string) =>
+		setCropFeedback({ message, failed: false });
 	const previewImage = useRef<HTMLImageElement>(null);
 	const rotationDrag = useRef<RotationDrag>(null);
 	const [rotation, setRotation] = useState<{ delta: number; scale: number }>();
@@ -103,8 +108,8 @@ export function PageEditor({
 	const [corners, setCorners] = useState<CropCorners>();
 	const selectingPerspective = tool === "crop" && corners !== undefined;
 	const previewRequest = useMemo(
-		() => ({ edit, render, selectingPerspective }),
-		[edit, render, selectingPerspective],
+		() => ({ edit, render, selectingPerspective, previewAttempt }),
+		[edit, render, selectingPerspective, previewAttempt],
 	);
 	const [settledPreview, setSettledPreview] = useState<typeof previewRequest>();
 	const pending = settledPreview !== previewRequest;
@@ -134,9 +139,15 @@ export function PageEditor({
 				setImage(url);
 				setSettledPreview(previewRequest);
 			})
-			.catch(() => {
+			.catch((error: unknown) => {
 				if (!controller.signal.aborted) {
-					setError("Page preview failed. Check that ImageMagick is installed.");
+					setError(
+						error instanceof TypeError
+							? "Could not reach the Scape server. Check your connection and try again."
+							: error instanceof Error
+								? error.message
+								: "Could not render the page edits. Try again or reset the edits.",
+					);
 					setSettledPreview(previewRequest);
 				}
 			});
@@ -294,8 +305,14 @@ export function PageEditor({
 			} else {
 				setCropStatus("No clear document boundary. Use manual crop.");
 			}
-		} catch {
-			setCropStatus("Could not detect a document boundary.");
+		} catch (error) {
+			setCropFeedback({
+				message:
+					error instanceof Error && !(error instanceof TypeError)
+						? error.message
+						: "Automatic crop failed. Use manual crop or try again.",
+				failed: true,
+			});
 		} finally {
 			setDetecting(false);
 		}
@@ -311,7 +328,6 @@ export function PageEditor({
 					resize={resizePreview}
 				>
 					{pending && <p aria-live="polite">{t("Rendering page…")}</p>}
-					{error && <p role="alert">{t(error)}</p>}
 					{selectingPerspective ? (
 						!pending &&
 						!error && (
@@ -395,6 +411,20 @@ export function PageEditor({
 					)}
 				</EditorPreview>
 				<div className="editor-tools" inert={rotation !== undefined}>
+					{error && (
+						<div className="editor-preview-error">
+							<p className="pipeline-error" role="alert">
+								{t(error)}
+							</p>
+							<Button
+								icon={RefreshCw}
+								variant="default"
+								onClick={() => setPreviewAttempt((attempt) => attempt + 1)}
+							>
+								{t("Retry page preview")}
+							</Button>
+						</div>
+					)}
 					<fieldset className="tool-selector" aria-label={t("Page tools")}>
 						{tools.map(({ id, name, icon }) => (
 							<Button
@@ -529,7 +559,14 @@ export function PageEditor({
 									</>
 								)}
 							</div>
-							{cropStatus && <p aria-live="polite">{t(cropStatus)}</p>}
+							{cropStatus && (
+								<p
+									className={cropFailed ? "pipeline-error" : undefined}
+									role={cropFailed ? "alert" : "status"}
+								>
+									{t(cropStatus)}
+								</p>
+							)}
 						</div>
 					)}
 					{tool === "adjust" && (

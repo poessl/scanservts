@@ -66,6 +66,7 @@ import {
 import { PageStrip } from "./page-strip.js";
 import { type ExportPlan, exportPlanSchema } from "./processing-contracts.js";
 import type { ExportSetup } from "./processing-screen.js";
+import { responseError } from "./response-error.js";
 import { ScanArea } from "./scan-area.js";
 import {
 	fitPaper,
@@ -144,7 +145,13 @@ async function requestEdit(
 		{ param: pageParams(page), json: edit },
 		{ init: { signal } },
 	);
-	if (!response.ok) throw new Error("Could not render page");
+	if (!response.ok)
+		throw new Error(
+			await responseError(
+				response,
+				"Could not render the page edits. Try again or reset the edits.",
+			),
+		);
 	return response.blob();
 }
 
@@ -428,7 +435,15 @@ function ScanScreen() {
 	}, []);
 	const [discovering, setDiscovering] = useState(true);
 	const [readingCapabilities, setReadingCapabilities] = useState(false);
-	const [scannerStatus, setScannerStatus] = useState("");
+	const [{ message: scannerStatus, level: scannerLevel }, setScannerFeedback] =
+		useState<{
+			message: string;
+			level?: "warning" | "error";
+		}>({ message: "" });
+	const setScannerStatus = useCallback(
+		(message: string) => setScannerFeedback({ message }),
+		[],
+	);
 	const rememberedScanner = readPreference(scannerKey);
 	const scannerId =
 		device ??
@@ -490,8 +505,13 @@ function ScanScreen() {
 	const recordActivity = activity.record;
 	const [scanStatus, setScanStatus] = useState("");
 	const [previewStatus, setPreviewStatus] = useState("");
-	const [importNotice, setImportNotice] = useState("");
-	const [libraryStatus, setLibraryStatus] = useState("");
+	const [importNotice, setImportNotice] = useState<{
+		message: string;
+		level: "warning" | "error";
+	}>();
+	const [{ message: libraryStatus, level: libraryLevel }, setLibraryFeedback] =
+		useState<{ message: string; level?: "info" | "error" }>({ message: "" });
+	const setLibraryStatus = (message: string) => setLibraryFeedback({ message });
 	const [dialogStatus, setDialogStatus] = useState("");
 	const [exportNotice, setExportNotice] = useState("");
 	const ratio = Number(scanParams.get("ratio"));
@@ -969,7 +989,7 @@ function ScanScreen() {
 
 	const reportScanner = useCallback(
 		(message: string, level: "warning" | "error") => {
-			setScannerStatus(message);
+			setScannerFeedback({ message, level });
 			recordActivity(message, level);
 		},
 		[recordActivity],
@@ -982,14 +1002,14 @@ function ScanScreen() {
 			.$get(undefined, { init: { signal: controller.signal } })
 			.then(async (response) => {
 				if (controller.signal.aborted) return;
-				if (response.status === 503) {
-					reportScanner(
-						"Scanner backend is unavailable. Try refreshing scanners.",
-						"error",
+				if (!response.ok) {
+					const message = await responseError(
+						response,
+						"Could not load scanners",
 					);
+					if (!controller.signal.aborted) reportScanner(message, "error");
 					return;
 				}
-				if (!response.ok) throw new Error();
 				const devices = await response.json();
 				if (controller.signal.aborted) return;
 				setScanners(devices);
@@ -1004,7 +1024,7 @@ function ScanScreen() {
 				if (!controller.signal.aborted) setDiscovering(false);
 			});
 		return () => controller.abort();
-	}, [discovering, reportScanner]);
+	}, [discovering, reportScanner, setScannerStatus]);
 
 	const configureDevice = useEffectEvent(
 		(availableSources: SourceOptions[]) => {
@@ -1053,14 +1073,14 @@ function ScanScreen() {
 			)
 			.then(async (response) => {
 				if (controller.signal.aborted) return;
-				if (response.status === 503) {
-					reportScanner(
-						"Scanner backend is unavailable. Try refreshing scanners.",
-						"error",
+				if (response.status !== 200) {
+					const message = await responseError(
+						response,
+						"Could not load scanner settings",
 					);
+					if (!controller.signal.aborted) reportScanner(message, "error");
 					return;
 				}
-				if (response.status !== 200) throw new Error();
 				const sources = await response.json();
 				if (controller.signal.aborted) return;
 				setCapabilities({ scannerId, sources });
@@ -1134,7 +1154,7 @@ function ScanScreen() {
 				setExporting(false);
 			}
 		},
-		[clearExported, recordActivity, reportScanner],
+		[clearExported, recordActivity, reportScanner, setScannerStatus],
 	);
 
 	const capturedMessage = useEffectEvent((number: number) =>
@@ -1234,12 +1254,11 @@ function ScanScreen() {
 							: mode === "preview"
 								? "Preview ready."
 								: capturedMessage(job.pageCount);
-				if (
-					job.state === "cancelled" ||
-					(mode === "continuous" && job.state === "failed")
-				)
-					setScannerStatus(message);
-				recordActivity(message, job.state === "failed" ? "error" : "info");
+				if (job.state === "failed") reportScanner(message, "error");
+				else {
+					if (job.state === "cancelled") setScannerStatus(message);
+					recordActivity(message);
+				}
 				finish();
 				if (job.state === "done" && result.length && exportPlan)
 					void exportCaptured(exportPlan, result, clearAfterExport === true);
@@ -1268,6 +1287,7 @@ function ScanScreen() {
 		recordActivity,
 		exportCaptured,
 		updateScan,
+		setScannerStatus,
 	]);
 
 	function clearAutoStart(startFeed = false) {
@@ -1324,7 +1344,10 @@ function ScanScreen() {
 			if (response.status === 503) {
 				setScanStatus("");
 				reportScanner(
-					"Scanner backend is unavailable. Try refreshing scanners.",
+					await responseError(
+						response,
+						"Scanner backend is unavailable. Try refreshing scanners.",
+					),
 					"error",
 				);
 				return;
@@ -1339,7 +1362,10 @@ function ScanScreen() {
 			}
 			if (response.status !== 202)
 				throw new Error(
-					"Could not start the scan. Check the scanner and settings.",
+					await responseError(
+						response,
+						"Could not start the scan. Check the scanner and settings.",
+					),
 				);
 			const { id } = await response.json();
 			if (mode === "preview") {
@@ -1492,6 +1518,7 @@ function ScanScreen() {
 
 	async function saveWorkbench() {
 		setWorkingWithSave(true);
+		setDialogStatus("");
 		try {
 			const response = await client.api.workbenches.$post({
 				json: {
@@ -1504,15 +1531,21 @@ function ScanScreen() {
 					})),
 				},
 			});
-			if (response.status !== 201) throw new Error();
+			if (response.status !== 201)
+				throw new Error(
+					await responseError(response, "Could not save this project."),
+				);
 			const saved = await response.json();
 			setSavedWorkbenches((items) => [saved, ...items]);
 			setSaveProjectOpen(false);
 			const message = t("Saved project: {name}.", { name: saved.name });
 			if (view === "library") reportLibrary(message);
 			else recordActivity(message);
-		} catch {
-			const message = "Could not save this project.";
+		} catch (error) {
+			const message =
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not save this project.";
 			setDialogStatus(message);
 			recordActivity(message, "error");
 		} finally {
@@ -1521,7 +1554,7 @@ function ScanScreen() {
 	}
 
 	function reportLibrary(message: string, level: "info" | "error" = "info") {
-		setLibraryStatus(message);
+		setLibraryFeedback({ message, level });
 		recordActivity(message, level);
 	}
 
@@ -1602,7 +1635,7 @@ function ScanScreen() {
 	async function importFiles(files: File[]) {
 		if (!files.length) return;
 		setImporting(true);
-		setImportNotice("");
+		setImportNotice(undefined);
 		const imported: ScanPage[] = [];
 		const failures: string[] = [];
 		try {
@@ -1612,15 +1645,11 @@ function ScanScreen() {
 						init: { body: file },
 					});
 					if (response.status !== 201) {
-						const body: unknown = await response.json().catch(() => undefined);
-						const message =
-							body &&
-							typeof body === "object" &&
-							"error" in body &&
-							typeof body.error === "string"
-								? body.error
-								: "";
-						failures.push(message ? `${file.name} (${t(message)})` : file.name);
+						const message = await responseError(
+							response,
+							"Could not import the document. Please try again.",
+						);
+						failures.push(`${file.name} (${t(message)})`);
 						continue;
 					}
 					const { id: jobId, pageCount } = await response.json();
@@ -1629,7 +1658,9 @@ function ScanScreen() {
 						imported.push({ ...page, url: originalUrl(page) });
 					}
 				} catch {
-					failures.push(file.name);
+					failures.push(
+						`${file.name} (${t("Could not reach the Scape server. Check your connection and try again.")})`,
+					);
 				}
 			}
 			if (imported.length) {
@@ -1641,8 +1672,9 @@ function ScanScreen() {
 			});
 			if (failures.length) {
 				const message = `${importedMessage} ${t("Could not import: {files}.", { files: failures.join(", ") })}`;
-				setImportNotice(message);
-				recordActivity(message, imported.length ? "warning" : "error");
+				const level = imported.length ? "warning" : "error";
+				setImportNotice({ message, level });
+				recordActivity(message, level);
 			} else recordActivity(importedMessage);
 		} finally {
 			setImporting(false);
@@ -1676,7 +1708,10 @@ function ScanScreen() {
 			const param = { id };
 			const route = client.api.library[":id"];
 			const response = await route.import.$post({ param });
-			if (response.status !== 201) throw new Error();
+			if (response.status !== 201)
+				throw new Error(
+					await responseError(response, "Could not open the saved file."),
+				);
 			const { id: jobId, pageCount } = await response.json();
 			const restored = Array.from({ length: pageCount }, (_, index) => {
 				const page = { id: `${jobId}-${index}`, jobId, index };
@@ -1689,8 +1724,13 @@ function ScanScreen() {
 			);
 			setPane("pages");
 			pushRoute("scan");
-		} catch {
-			reportLibrary("Could not open the saved file.", "error");
+		} catch (error) {
+			reportLibrary(
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not open the saved file.",
+				"error",
+			);
 		} finally {
 			setFileBusy(false);
 		}
@@ -1746,16 +1786,23 @@ function ScanScreen() {
 	async function sendSavedFile(workflowId: string) {
 		if (!selectedFile || !workflowId) return;
 		setExporting(true);
+		setDialogStatus("");
 		try {
 			const response = await client.api.library[":id"].workflow.$post({
 				param: { id: selectedFile },
 				json: { workflowId },
 			});
-			if (!response.ok) throw new Error();
+			if (!response.ok)
+				throw new Error(
+					await responseError(response, "Could not send the saved file."),
+				);
 			setFileDialog(undefined);
 			reportLibrary("Export workflow completed.");
-		} catch {
-			const message = "Could not send the saved file.";
+		} catch (error) {
+			const message =
+				error instanceof Error && !(error instanceof TypeError)
+					? error.message
+					: "Could not send the saved file.";
 			setDialogStatus(message);
 			recordActivity(message, "error");
 		} finally {
@@ -1895,7 +1942,10 @@ function ScanScreen() {
 	const libraryFeedback = (
 		<>
 			{libraryStatus && (
-				<p className="library-status" role="status">
+				<p
+					className="library-status"
+					role={libraryLevel === "error" ? "alert" : "status"}
+				>
 					{t(libraryStatus)}
 				</p>
 			)}
@@ -2119,7 +2169,15 @@ function ScanScreen() {
 							}}
 						></Button>
 					</header>
-					<p className={capturing ? "sr-only" : "scanner-status"} role="status">
+					<p
+						className={capturing ? "sr-only" : "scanner-status"}
+						role="status"
+						data-level={
+							capturing || discovering || loadingDevice
+								? undefined
+								: scannerLevel
+						}
+					>
 						{scannerMessage}
 					</p>
 					<fieldset
@@ -2623,7 +2681,15 @@ function ScanScreen() {
 						</header>
 
 						{importing && <p role="status">{t("Importing documents…")}</p>}
-						{importNotice && <p className="preview-status">{importNotice}</p>}
+						{importNotice && (
+							<p
+								className="preview-status"
+								data-level={importNotice.level}
+								role={importNotice.level === "error" ? "alert" : "status"}
+							>
+								{importNotice.message}
+							</p>
+						)}
 						<input
 							hidden
 							ref={importInput}
@@ -2825,7 +2891,12 @@ function ScanScreen() {
 											json: edit,
 										});
 										if (response.status !== 200)
-											throw new Error("Could not detect document");
+											throw new Error(
+												await responseError(
+													response,
+													"Automatic crop failed. Use manual crop or try again.",
+												),
+											);
 										return (await response.json()).crop ?? undefined;
 									}}
 									onDirtyChange={updatePageDirty}
@@ -3181,7 +3252,11 @@ function ScanScreen() {
 							{t("Send")}
 						</Button>
 					</form>
-					<p role="status">{t(dialogStatus)}</p>
+					{dialogStatus && (
+						<p className="pipeline-error" role="alert">
+							{t(dialogStatus)}
+						</p>
+					)}
 				</PanelDialog>
 			)}
 
@@ -3226,7 +3301,11 @@ function ScanScreen() {
 							{t("Save project")}
 						</Button>
 					</form>
-					<p role="status">{t(dialogStatus)}</p>
+					{dialogStatus && (
+						<p className="pipeline-error" role="alert">
+							{t(dialogStatus)}
+						</p>
+					)}
 				</PanelDialog>
 			)}
 		</AppShell>

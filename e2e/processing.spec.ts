@@ -161,12 +161,67 @@ export default async ({ files, settings, outputDirectory }) => {
 	await exportPanel.getByLabel("Workflow name").fill(copiedName);
 	await exportPanel.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(exportPanel.getByText("Workflow saved.")).toBeVisible();
+	const permissionError =
+		"Scape does not have permission to write to the server folder. Check the folder permissions for the Scape service account.";
+	await page.emulateMedia({ colorScheme: "light" });
+	await page.route(
+		"**/api/processing/export",
+		(route) =>
+			route.fulfill({
+				status: 502,
+				json: {
+					error: permissionError,
+					stage: "destination",
+					stepId: "server-folder",
+				},
+			}),
+		{ times: 1 },
+	);
+	await exportHeader
+		.getByRole("button", { name: "Download", exact: true })
+		.click();
+	const exportError = exportFooter.getByRole("alert");
+	await expect(exportError).toHaveText(permissionError);
+	await expect(
+		exportPanel.locator(".pipeline-destination [data-failed]"),
+	).toHaveText(/Export failed here/);
+	await expect(exportError).toHaveCSS("color", "rgb(165, 32, 41)");
+	await page.emulateMedia({ colorScheme: "dark" });
+	await expect(exportError).toHaveCSS("color", "rgb(255, 175, 178)");
+	await page.route(
+		"**/api/processing/export",
+		(route) =>
+			route.fulfill({
+				status: 502,
+				json: {
+					error:
+						"This step returned unexpected output. Check its declared output and script.",
+					stage: "processing",
+					stepId,
+					stepIndex: 0,
+				},
+			}),
+		{ times: 1 },
+	);
+	await exportHeader
+		.getByRole("button", { name: "Download", exact: true })
+		.click();
+	await expect(
+		exportPanel.locator('[data-step-position="0"][data-failed]'),
+	).toHaveText(/Export failed here/);
+	await expect(
+		exportPanel.locator(".pipeline-destination [data-failed]"),
+	).toHaveCount(0);
 	const download = page.waitForEvent("download");
 	await exportHeader
 		.getByRole("button", { name: "Download", exact: true })
 		.click();
 	const archive = unzipSync(await readFile(await (await download).path()));
 	expect(Object.keys(archive)).toEqual(["receipt-0.png"]);
+	await expect(exportFooter.getByRole("status")).toHaveText(
+		"Download started.",
+	);
+	await expect(exportPanel.locator("[data-failed]")).toHaveCount(0);
 
 	await page.getByRole("button", { name: "Processing", exact: true }).click();
 	const workflows = processing.getByRole("list", { name: "Saved workflows" });

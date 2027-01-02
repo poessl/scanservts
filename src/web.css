@@ -424,9 +424,6 @@ summary {
 .activity-entries :where([data-level="warning"] > p) > svg {
 	color: light-dark(#805000, #ffc66d);
 }
-.activity-entries :where([data-level="error"] > p) > svg {
-	color: light-dark(#a32335, #ffa0aa);
-}
 .activity-latest {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -581,6 +578,11 @@ summary {
 }
 .editor-preview {
 	min-width: 0;
+}
+.editor-preview-error {
+	display: grid;
+	justify-items: start;
+	gap: var(--control-gap);
 }
 .preview-tools {
 	display: flex;
@@ -1582,10 +1584,18 @@ summary {
 	background: var(--accent-wash);
 	color: var(--accent);
 }
+.activity-entries [data-level="error"] > p,
+.library-status[role="alert"],
+.preview-status[data-level="error"],
+.scanner-status[data-level="error"],
+.processing-footer > p[role="alert"],
 .pipeline-type[data-invalid="true"],
 .pipeline-error,
 .step-settings .validation_error {
 	color: light-dark(#a52029, #ffafb2);
+}
+.preview-status[data-level="warning"] {
+	color: light-dark(#805000, #ffc66d);
 }
 .pipeline-type[data-invalid="true"] {
 	background: light-dark(#fce4e5, #50292d);
@@ -1593,6 +1603,9 @@ summary {
 .pipeline-error {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
+}
+.pipeline-node[data-failed] {
+	border-color: light-dark(#a52029, #ffafb2);
 }
 .pipeline-step-actions {
 	justify-content: end;

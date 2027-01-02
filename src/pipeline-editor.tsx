@@ -310,6 +310,7 @@ export function PipelineEditor({
 	change,
 	pageCount,
 	disabled,
+	failedPosition,
 	preferredImage = "png",
 }: {
 	pipeline: Pipeline;
@@ -318,9 +319,13 @@ export function PipelineEditor({
 	pageCount?: number;
 	preferredImage?: Pipeline["format"];
 	disabled?: boolean;
+	failedPosition?: number | "format";
 }) {
 	const t = useText();
 	const { steps, destination } = pipeline;
+	const failureNotice = (
+		<p className="pipeline-error">{t("Export failed here.")}</p>
+	);
 	const { container, paths } = useConnectors(steps.length + 2);
 	const arrow = useId();
 	const processors = catalog.filter(({ kind }) => kind === "processor");
@@ -429,7 +434,12 @@ export function PipelineEditor({
 				</svg>
 				<div className="pipeline-column">
 					<h3>{t("Format")}</h3>
-					<div className="pipeline-node" data-pipeline-node>
+					<div
+						className="pipeline-node"
+						data-pipeline-node
+						data-failed={failedPosition === "format" || undefined}
+					>
+						{failedPosition === "format" && failureNotice}
 						<label>
 							{t("Output format")}
 							<select
@@ -467,9 +477,11 @@ export function PipelineEditor({
 								className="pipeline-node"
 								data-pipeline-node
 								data-step-position={index}
+								data-failed={failedPosition === index || undefined}
 								// biome-ignore lint/suspicious/noArrayIndexKey: The card is a pipeline position and its inputs are controlled.
 								key={index}
 							>
+								{failedPosition === index && failureNotice}
 								<label>
 									{t("Step {number}", { number: index + 1 })}
 									<select
@@ -568,7 +580,12 @@ export function PipelineEditor({
 				</div>
 				<div className="pipeline-column pipeline-destination">
 					<h3>{t("Destination")}</h3>
-					<div className="pipeline-node" data-pipeline-node>
+					<div
+						className="pipeline-node"
+						data-pipeline-node
+						data-failed={failedPosition === steps.length || undefined}
+					>
+						{failedPosition === steps.length && failureNotice}
 						<label htmlFor={destinationLabel}>{t("Export destination")}</label>
 						<select
 							id={destinationLabel}

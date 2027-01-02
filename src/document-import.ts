@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { unzipSync } from "fflate";
 import { PDFDict, PDFDocument, PDFName } from "pdf-lib";
-import { runPageTool } from "./page-tool.js";
+import { PageToolError, runPageTool } from "./page-tool.js";
 import type { CapturedPage } from "./scanner.js";
 
 const exec = promisify(execFile);
@@ -15,6 +15,16 @@ export const importByteLimit = 32 * 1024 * 1024;
 export type ImportedPage = CapturedPage & {
 	pdf?: { bytes: Uint8Array; index: number; rotation?: number };
 };
+
+export class DocumentImportError extends Error {
+	constructor(
+		readonly code: string,
+		message: string,
+		cause?: unknown,
+	) {
+		super(message, { cause });
+	}
+}
 
 function png(bytes: Uint8Array): CapturedPage {
 	if (Buffer.from(bytes.subarray(0, 8)).toString("hex") !== pngSignature)
@@ -59,12 +69,31 @@ export async function renderPdfPages(
 				timeout: 45_000,
 				maxBuffer: 1024 * 1024,
 			},
+		).catch(
+			(
+				error: NodeJS.ErrnoException & { stderr?: string; killed?: boolean },
+			) => {
+				if (typeof error.code === "string" || error.killed) throw error;
+				if (/incorrect password|password required/i.test(error.stderr ?? ""))
+					throw new DocumentImportError(
+						"import-pdf-password",
+						"This PDF requires a password. Unlock it before importing.",
+					);
+				throw new DocumentImportError(
+					"import-pdf-unreadable",
+					"Could not read this PDF. Check that the file opens and try again.",
+					error,
+				);
+			},
 		);
 		const names = (await readdir(directory))
 			.filter((name) => /^page-\d+\.png$/.test(name))
 			.sort((a, b) => Number(a.slice(5, -4)) - Number(b.slice(5, -4)));
 		if (!names.length || names.length > 100)
-			throw new Error("PDF must contain between 1 and 100 pages");
+			throw new DocumentImportError(
+				"import-pdf-page-limit",
+				"PDF must contain between 1 and 100 pages.",
+			);
 		const pages: ImportedPage[] = [];
 		const preserve =
 			previewPage === undefined && pdf && !pdf.isEncrypted && !acro;
@@ -85,28 +114,53 @@ export async function importDocument(bytes: Buffer): Promise<ImportedPage[]> {
 	if (bytes.subarray(0, 4).toString("hex") === "504b0304") {
 		let decodedSize = 0;
 		let count = 0;
-		const entries = unzipSync(bytes, {
-			filter({ name, originalSize }) {
-				if (
-					!/\.(?:png|jpe?g|tiff?)$/i.test(name) ||
-					name.startsWith("__MACOSX/")
-				)
-					return false;
-				decodedSize += originalSize;
-				if (++count > 100 || decodedSize > 96 * 1024 * 1024)
-					throw new Error("Image ZIP exceeds import limits.");
-				return true;
-			},
-		});
+		let entries: ReturnType<typeof unzipSync>;
+		try {
+			entries = unzipSync(bytes, {
+				filter({ name, originalSize }) {
+					if (
+						!/\.(?:png|jpe?g|tiff?)$/i.test(name) ||
+						name.startsWith("__MACOSX/")
+					)
+						return false;
+					decodedSize += originalSize;
+					if (++count > 100)
+						throw new DocumentImportError(
+							"import-zip-page-limit",
+							"The image ZIP exceeds 100 pages. Split it before importing.",
+						);
+					if (decodedSize > 96 * 1024 * 1024)
+						throw new DocumentImportError(
+							"import-zip-size-limit",
+							"The images in this ZIP exceed 96 MiB when uncompressed. Split it before importing.",
+						);
+					return true;
+				},
+			});
+		} catch (error) {
+			if (error instanceof DocumentImportError) throw error;
+			throw new DocumentImportError(
+				"import-zip-unreadable",
+				"Could not read this ZIP. Check that the archive opens and try again.",
+				error,
+			);
+		}
 		const names = Object.keys(entries).sort((a, b) =>
 			a.localeCompare(b, "en", { numeric: true }),
 		);
 		if (!names.length)
-			throw new Error("Image ZIP contains no supported pages.");
+			throw new DocumentImportError(
+				"import-zip-empty",
+				"The ZIP contains no supported images. Add PNG, JPEG, or TIFF files.",
+			);
 		const pages: CapturedPage[] = [];
 		for (const name of names) {
 			pages.push(...(await importRaster(Buffer.from(entries[name]))));
-			if (pages.length > 100) throw new Error("Image ZIP exceeds 100 pages.");
+			if (pages.length > 100)
+				throw new DocumentImportError(
+					"import-zip-page-limit",
+					"The image ZIP exceeds 100 pages. Split it before importing.",
+				);
 		}
 		return pages;
 	}
@@ -132,7 +186,10 @@ async function tiffFrameCount(bytes: Uint8Array) {
 	]);
 	const count = Number(list.toString("utf8").split("\n")[0]);
 	if (!Number.isInteger(count) || count < 1 || count > 100)
-		throw new Error("TIFF must contain between 1 and 100 frames.");
+		throw new DocumentImportError(
+			"import-tiff-page-limit",
+			"TIFF must contain between 1 and 100 frames.",
+		);
 	return count;
 }
 
@@ -147,11 +204,21 @@ export async function renderTiffPreview(
 }
 
 async function importRaster(bytes: Uint8Array) {
-	const count = isTiff(bytes) ? await tiffFrameCount(bytes) : 1;
-	const pages: CapturedPage[] = [];
-	for (let index = 0; index < count; index++)
-		pages.push(await importImage(bytes, index));
-	return pages;
+	try {
+		const count = isTiff(bytes) ? await tiffFrameCount(bytes) : 1;
+		const pages: CapturedPage[] = [];
+		for (let index = 0; index < count; index++)
+			pages.push(await importImage(bytes, index));
+		return pages;
+	} catch (error) {
+		if (error instanceof PageToolError && error.exitCode && error.exitCode > 0)
+			throw new DocumentImportError(
+				"import-image-unreadable",
+				"Could not read this image. Check that the file opens and try again.",
+				error,
+			);
+		throw error;
+	}
 }
 
 async function importImage(
@@ -168,7 +235,11 @@ async function importImage(
 				: isTiff(bytes)
 					? "tiff"
 					: undefined;
-	if (!inputFormat) throw new Error("Unsupported image format");
+	if (!inputFormat)
+		throw new DocumentImportError(
+			"import-format-unsupported",
+			"This file format is unsupported. Use a PDF, PNG, JPEG, TIFF, or a ZIP of images.",
+		);
 	const rendered = await runPageTool("magick", bytes, [
 		"-limit",
 		"thread",

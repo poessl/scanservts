@@ -11,7 +11,7 @@ import {
 	preservesPdfPages,
 } from "./export-format.js";
 import { magick } from "./page-edit.js";
-import { runPageTool } from "./page-tool.js";
+import { PageToolError, runPageTool } from "./page-tool.js";
 
 export type ExportFile = { name: string; type: string; bytes: Uint8Array };
 
@@ -251,10 +251,22 @@ function encodeJpeg(bytes: Uint8Array, quality: JpegQuality) {
 
 export class OcrError extends Error {
 	constructor(cause: unknown) {
-		super(
-			"OCR failed. Check that Tesseract and the configured language pack are installed.",
-			{ cause },
-		);
+		let message =
+			"OCR failed. Try another scan or check the Scape server logs.";
+		if (cause instanceof PageToolError) {
+			if (cause.reason === "missing")
+				message = "Tesseract is missing on the server. Install it to use OCR.";
+			else if (cause.reason === "timeout")
+				message = "OCR timed out. Try lower-resolution pages.";
+			else if (
+				/error opening data file|failed loading language|couldn't load any languages/i.test(
+					cause.stderr,
+				)
+			)
+				message =
+					"The configured OCR language pack is unavailable. Install it or select another OCR language.";
+		}
+		super(message, { cause });
 	}
 }
 

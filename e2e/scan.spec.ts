@@ -310,6 +310,18 @@ test("preview and capture a duplex batch with device controls", async ({
 		.getByRole("button", { name: "Save as project", exact: true })
 		.click();
 	await page.getByLabel("Project name").fill(name);
+	const projectError =
+		"One or more project pages are no longer available. Scan or import them again before saving.";
+	await page.route("**/api/workbenches", (route) =>
+		route.request().method() === "POST"
+			? route.fulfill({ status: 404, json: { error: projectError } })
+			: route.fallback(),
+	);
+	await page.getByRole("button", { name: "Save project", exact: true }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Save as project" }).getByRole("alert"),
+	).toHaveText(projectError);
+	await page.unroute("**/api/workbenches");
 	await page.getByRole("button", { name: "Save project", exact: true }).click();
 	await expect(activityStatus(page)).toHaveText(`Saved project: ${name}.`);
 	await selectPage(page, 2);
@@ -504,6 +516,36 @@ test("import a two-page PDF, merge with a scan, and export in workbench order", 
 	expect(file.subarray(0, 5).toString()).toBe("%PDF-");
 });
 
+test("import feedback identifies the failed file and keeps successfully imported pages", async ({
+	page,
+}) => {
+	await page.goto("/");
+	const input = page.getByLabel("Import documents");
+	const corrupt = {
+		name: "broken.png",
+		mimeType: "image/png",
+		buffer: Buffer.from("89504e470d0a1a0a", "hex"),
+	};
+	await input.setInputFiles(corrupt);
+	const failure =
+		"broken.png (Could not read this image. Check that the file opens and try again.)";
+	const error = page.locator('.preview-status[data-level="error"]');
+	await expect(error).toBeVisible();
+	await expect(error).toContainText(failure);
+	await input.setInputFiles([
+		corrupt,
+		{
+			name: "two-pages.pdf",
+			mimeType: "application/pdf",
+			buffer: await readFile("tests/fixtures/two-pages.pdf"),
+		},
+	]);
+	const notice = page.locator('.preview-status[data-level="warning"]');
+	await expect(notice).toContainText("Imported 2 pages.");
+	await expect(notice).toContainText(failure);
+	await expect(page.getByAltText(/Scanned page/)).toHaveCount(2);
+});
+
 test("automatic crop proposes a document boundary and saves it for export", async ({
 	page,
 }) => {
@@ -511,8 +553,29 @@ test("automatic crop proposes a document boundary and saves it for export", asyn
 	await page
 		.getByLabel("Import documents")
 		.setInputFiles("tests/fixtures/auto-crop.png");
+	const previewError =
+		"Could not render the page edits. Try again or reset the edits.";
+	await page.route(
+		"**/api/jobs/*/pages/*/edit",
+		(route) => route.fulfill({ status: 500, json: { error: previewError } }),
+		{ times: 1 },
+	);
 	await page.getByRole("button", { name: "Edit page 1", exact: true }).click();
+	const editor = page.getByRole("region", { name: "Page editor", exact: true });
+	await expect(editor.getByRole("alert")).toHaveText(previewError);
+	await editor.getByRole("button", { name: "Retry page preview" }).click();
+	await expect(editor.getByRole("alert")).toHaveCount(0);
 	await page.getByRole("button", { name: "Crop", exact: true }).click();
+	const cropError = "Automatic crop failed. Use manual crop or try again.";
+	await page.route(
+		"**/api/jobs/*/pages/*/auto-crop",
+		(route) => route.fulfill({ status: 500, json: { error: cropError } }),
+		{ times: 1 },
+	);
+	await page
+		.getByRole("button", { name: "Automatic crop", exact: true })
+		.click();
+	await expect(editor.getByRole("alert")).toHaveText(cropError);
 	await page
 		.getByRole("button", { name: "Automatic crop", exact: true })
 		.click();
@@ -632,6 +695,17 @@ test("save, rename, reopen and delete an exported image", async ({
 	).toBeVisible();
 	await details.getByRole("button", { name: "Send saved file" }).click();
 	await page.getByLabel("Saved file workflow").selectOption("outbox");
+	const workflowError =
+		"This workflow is no longer available. Refresh the Library and choose another workflow.";
+	await page.route(
+		"**/api/library/*/workflow",
+		(route) => route.fulfill({ status: 404, json: { error: workflowError } }),
+		{ times: 1 },
+	);
+	await page.getByRole("button", { name: "Send", exact: true }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Send saved file" }).getByRole("alert"),
+	).toHaveText(workflowError);
 	await page.getByRole("button", { name: "Send", exact: true }).click();
 	await expect(
 		page.getByText("Export workflow completed.", { exact: true }),
@@ -1292,13 +1366,18 @@ test("busy and unavailable scanners show different recovery guidance", async ({
 	for (const [status, message] of [
 		[409, "Scanner is busy. Wait for the current scan to finish."],
 		[503, "Scanner backend is unavailable. Try refreshing scanners."],
+		[400, "Scan area exceeds this source’s dimensions."],
 	] as const) {
 		if ((await disclosure.getAttribute("open")) !== null)
 			await disclosure.locator("summary").click();
 		await expect(disclosure).toHaveJSProperty("open", false);
 		await page.route(
 			"**/api/scans",
-			(route) => route.fulfill({ status, json: {} }),
+			(route) =>
+				route.fulfill({
+					status,
+					json: status === 400 ? { error: message } : {},
+				}),
 			{ times: 1 },
 		);
 		await scan.click();
