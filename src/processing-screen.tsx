@@ -43,7 +43,7 @@ import {
 	type StepDraft,
 	stepDefinition,
 } from "./processing-contracts.js";
-import { responseError } from "./response-error.js";
+import { readApiProblem, responseError } from "./response-error.js";
 import { Button, ConfirmButton } from "./ui.js";
 import type { pageReferenceSchema } from "./workbench-types.js";
 
@@ -912,12 +912,15 @@ function StepLibrary({
 
 type ExportPage = (typeof pageReferenceSchema)["_output"];
 
+class ExportFailure extends Error {
+	constructor(readonly problem: Awaited<ReturnType<typeof readApiProblem>>) {
+		super(problem.error ?? "Could not export the scanned pages.");
+	}
+}
+
 export async function exportPages(plan: ExportPlan, pages: ExportPage[]) {
 	const response = await api.export.$post({ json: { ...plan, pages } });
-	if (!response.ok)
-		throw new Error(
-			await responseError(response, "Could not export the scanned pages."),
-		);
+	if (!response.ok) throw new ExportFailure(await readApiProblem(response));
 	if (response.status === 201) return "Export saved to files.";
 	if (plan.pipeline.destination.id === "download") {
 		const url = URL.createObjectURL(await response.blob());
@@ -979,6 +982,7 @@ export function ScanExport({
 	const savedWorkflow = workflows.find(({ id }) => id === workflowId);
 	const filename = params.get("filename") ?? "";
 	const [saveName, setSaveName] = useState<string>();
+	const [failedPosition, setFailedPosition] = useState<number | "format">();
 	const { status, level, setStatus, report } = useActivityStatus(onActivity);
 	const [busy, setBusy] = useState(false);
 	const running = useRef(false);
@@ -1093,6 +1097,7 @@ export function ScanExport({
 		running.current = true;
 		setBusy(true);
 		onBusy(true);
+		setFailedPosition(undefined);
 		setStatus("Preparing export…");
 		try {
 			report(
@@ -1103,6 +1108,18 @@ export function ScanExport({
 			);
 			if (clear) onClear();
 		} catch (error) {
+			if (error instanceof ExportFailure) {
+				const { stage, stepId, stepIndex } = error.problem;
+				const position =
+					stepIndex ??
+					[...pipeline.steps, pipeline.destination].findIndex(
+						({ id }) => id === stepId,
+					);
+				if (stage === "format") setFailedPosition("format");
+				else if (stage === "destination")
+					setFailedPosition(pipeline.steps.length);
+				else if (position >= 0) setFailedPosition(position);
+			}
 			report(
 				error instanceof Error
 					? error.message
@@ -1181,6 +1198,7 @@ export function ScanExport({
 										selectExportWorkflow(params, event.target.value),
 									);
 									setSaveName(undefined);
+									setFailedPosition(undefined);
 									setStatus("");
 								}}
 							>
@@ -1221,11 +1239,14 @@ export function ScanExport({
 					<PipelineEditor
 						pipeline={pipeline}
 						catalog={steps}
-						change={(next) =>
+						change={(next) => {
+							if (failedPosition !== undefined) setStatus("");
+							setFailedPosition(undefined);
 							updateParams((params) =>
 								writeExportPipeline(params, next, savedWorkflow),
-							)
-						}
+							);
+						}}
+						failedPosition={failedPosition}
 						pageCount={pages.length || undefined}
 						preferredImage={preferredImage}
 						disabled={busy}

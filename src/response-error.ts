@@ -10,6 +10,16 @@ export async function readApiProblem(response: Response) {
 			"stepId" in body && typeof body.stepId === "string"
 				? body.stepId
 				: undefined,
+		stage:
+			"stage" in body && typeof body.stage === "string"
+				? body.stage
+				: undefined,
+		stepIndex:
+			"stepIndex" in body &&
+			typeof body.stepIndex === "number" &&
+			Number.isInteger(body.stepIndex)
+				? body.stepIndex
+				: undefined,
 	};
 }
 

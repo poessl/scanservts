@@ -326,6 +326,9 @@ source: 'export default () => ({})'
 		expect(await bad.json()).toMatchObject({
 			stage: "processing",
 			stepId: step.id,
+			stepIndex: 0,
+			code: "export-step-output-invalid",
+			reference: expect.any(String),
 		});
 		await rm(join(steps, `${step.id}.json`));
 		expect(
@@ -525,17 +528,27 @@ test("the built-in server folder destination writes only inside configured roots
 					subpath: "invoices/blocked",
 				});
 				expect(rejected.status).toBe(502);
-				expect(await rejected.json()).toEqual({
+				const failure = await rejected.json();
+				expect(failure).toMatchObject({
 					error:
 						"Scape does not have permission to write to the server folder. Check the folder permissions for the Scape service account.",
 					stage: "destination",
 					stepId,
+					code: "export-folder-write-failed",
+					reference: expect.any(String),
 				});
-				expect(log).toHaveBeenCalledWith("Export delivery failed.", {
-					destination: stepId,
-					folder: expect.stringMatching(/[/]invoices[/]blocked$/),
-					error: expect.stringContaining("EACCES"),
-				});
+				expect(log).toHaveBeenCalledWith(
+					"Scape operation failed.",
+					expect.objectContaining({
+						stage: "destination",
+						stepId,
+						reference: failure.reference,
+						folder: expect.stringMatching(/[/]invoices[/]blocked$/),
+						error: expect.objectContaining({
+							stderr: expect.stringContaining("EACCES"),
+						}),
+					}),
+				);
 			} finally {
 				log.mockRestore();
 				await chmod(folder, 0o700);

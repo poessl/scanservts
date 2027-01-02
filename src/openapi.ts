@@ -141,6 +141,9 @@ const exportError = json(
 		error: z.string(),
 		stage: z.string(),
 		stepId: z.string().optional(),
+		stepIndex: z.number().int().optional(),
+		code: z.string().optional(),
+		reference: z.string().optional(),
 	}),
 );
 

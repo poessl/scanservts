@@ -1603,6 +1603,9 @@ summary {
 	overflow-wrap: anywhere;
 	white-space: pre-wrap;
 }
+.pipeline-node[data-failed] {
+	border-color: light-dark(#a52029, #ffafb2);
+}
 .pipeline-step-actions {
 	justify-content: end;
 }

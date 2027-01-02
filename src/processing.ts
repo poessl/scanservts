@@ -34,6 +34,7 @@ import {
 import type { ExportOptions } from "./export-format.js";
 import type { Library } from "./library.js";
 import { magick } from "./page-edit.js";
+import { pageToolMessage } from "./page-tool.js";
 import {
 	anyFiles,
 	type CatalogStep,
@@ -54,6 +55,7 @@ import {
 	stepId,
 	workflowInput,
 } from "./processing-contracts.js";
+import { reportServerError } from "./server-diagnostics.js";
 import { runWorkflow, type Workflows } from "./workflows.js";
 
 const exec = promisify(execFile);
@@ -343,6 +345,11 @@ class ProcessingError extends Error {
 		readonly stage: "configuration" | "format" | "processing" | "destination",
 		message: string,
 		readonly stepId?: string,
+		readonly details?: {
+			code?: string;
+			reference?: string;
+			stepIndex?: number;
+		},
 	) {
 		super(message);
 	}
@@ -364,9 +371,13 @@ function validatePipeline(
 				? `Step unavailable: ${label}.`
 				: `Incompatible input for ${label}.`,
 			id,
+			{ stepIndex: problem.index },
 		);
 	}
-	for (const { id, settings } of [...pipeline.steps, pipeline.destination]) {
+	for (const [index, { id, settings }] of [
+		...pipeline.steps,
+		pipeline.destination,
+	].entries()) {
 		const step = catalog.find((candidate) => candidate.id === id);
 		if (!step) continue; // Already covered by pipelineIssues.
 		const validate = compileSettings(step.settingsSchema);
@@ -381,6 +392,7 @@ function validatePipeline(
 				"configuration",
 				`Check settings for ${step.label}. ${details ?? ""}`.trim(),
 				id,
+				{ stepIndex: index },
 			);
 		}
 	}
@@ -471,31 +483,70 @@ export async function runScript(
 			killSignal: "SIGKILL",
 			maxBuffer: 1024 * 1024,
 		});
-		const resultPath = join(path, "result.json");
-		if ((await lstat(resultPath)).size > 1024 * 1024)
-			throw new Error("Result is too large.");
-		const result = JSON.parse(await readFile(resultPath, "utf8"));
-		if (step.kind === "destination") return deliveryResult.parse(result);
-		const names = new Set<string>();
-		const output: ExportFile[] = [];
-		const listed = manifest.parse(result);
-		let totalBytes = 0;
-		for (const { name, type } of listed) {
-			if (name === "." || name === ".." || names.has(name))
-				throw new Error("Invalid output filename.");
-			names.add(name);
-			const file = join(outputDirectory, name);
-			const metadata = await lstat(file);
-			totalBytes += metadata.size;
-			if (!metadata.isFile() || totalBytes > 256 * 1024 * 1024)
-				throw new Error("Invalid or oversized output file.");
-			const artifact = { name, type, bytes: await readFile(file) };
-			if (!verifyType(artifact))
-				throw new Error("Output bytes do not match the declared type.");
-			output.push(artifact);
-		}
-		return output;
+		return readScriptResult(step, path, outputDirectory).catch(
+			(error: unknown) => {
+				throw new StepOutputError(
+					error instanceof Error ? error.message : "Invalid step result.",
+					{ cause: error },
+				);
+			},
+		);
 	});
+}
+
+class StepOutputError extends Error {}
+
+async function readScriptResult(
+	step: StepDefinition,
+	path: string,
+	outputDirectory: string,
+) {
+	const resultPath = join(path, "result.json");
+	if ((await lstat(resultPath)).size > 1024 * 1024)
+		throw new Error("Result is too large.");
+	const result = JSON.parse(await readFile(resultPath, "utf8"));
+	if (step.kind === "destination") return deliveryResult.parse(result);
+	const names = new Set<string>();
+	const output: ExportFile[] = [];
+	const listed = manifest.parse(result);
+	let totalBytes = 0;
+	for (const { name, type } of listed) {
+		if (name === "." || name === ".." || names.has(name))
+			throw new Error("Invalid output filename.");
+		names.add(name);
+		const file = join(outputDirectory, name);
+		const metadata = await lstat(file);
+		totalBytes += metadata.size;
+		if (!metadata.isFile() || totalBytes > 256 * 1024 * 1024)
+			throw new Error("Invalid or oversized output file.");
+		const artifact = { name, type, bytes: await readFile(file) };
+		if (!verifyType(artifact))
+			throw new Error("Output bytes do not match the declared type.");
+		output.push(artifact);
+	}
+	return output;
+}
+
+function exportStepFailure(error: unknown, fallback: string) {
+	if (error instanceof StepOutputError)
+		return {
+			code: "export-step-output-invalid",
+			message:
+				"This step returned unexpected output. Check its declared output and script.",
+		};
+	if (error instanceof OcrError)
+		return { code: "export-ocr-failed", message: error.message };
+	const failure = error as { killed?: boolean; code?: string } | undefined;
+	if (failure?.killed && failure.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER")
+		return {
+			code: "export-step-timeout",
+			message:
+				"This step timed out. Try exporting fewer pages or check the step script.",
+		};
+	return {
+		code: "export-step-failed",
+		message: pageToolMessage(error, fallback),
+	};
 }
 
 type Options = {
@@ -651,6 +702,7 @@ export function processingRoutes({
 				"configuration",
 				"Choose a folder under an allowed server export root.",
 				serverFolderId,
+				{ stepIndex: pipeline.steps.length },
 			);
 		return folder;
 	}
@@ -667,7 +719,12 @@ export function processingRoutes({
 
 	function problem(error: unknown) {
 		if (error instanceof ProcessingError)
-			return { error: error.message, stepId: error.stepId, stage: error.stage };
+			return {
+				error: error.message,
+				stepId: error.stepId,
+				stage: error.stage,
+				...error.details,
+			};
 		throw error;
 	}
 
@@ -929,7 +986,13 @@ export function processingRoutes({
 				try {
 					const captured = await render(request);
 					if (!captured)
-						throw new ProcessingError(404, "format", "Page not found.");
+						throw new ProcessingError(
+							404,
+							"format",
+							"This page is no longer available. Scan or import it again.",
+							undefined,
+							{ code: "scan-page-missing" },
+						);
 					files = await renderExportFiles(
 						captured,
 						pipeline.format,
@@ -937,20 +1000,33 @@ export function processingRoutes({
 					);
 				} catch (error) {
 					if (error instanceof ProcessingError) throw error;
+					const code =
+						error instanceof OcrError
+							? "export-ocr-failed"
+							: "export-format-failed";
 					throw new ProcessingError(
 						503,
 						"format",
 						error instanceof OcrError
 							? error.message
-							: "Could not render the pages.",
+							: pageToolMessage(
+									error,
+									"Could not render the export. Try a different output format or check the Scape server logs.",
+								),
+						undefined,
+						reportServerError(code, error, {
+							stage: "format",
+							format: pipeline.format,
+							pageCount: pages.length,
+						}),
 					);
 				}
-				for (const { id, settings } of pipeline.steps) {
+				for (const [index, { id, settings }] of pipeline.steps.entries()) {
 					const step = steps.find((candidate) => candidate.id === id);
 					const custom = definitions.get(id);
 					try {
 						if (!step || !matchesFiles(files, step.accepts))
-							throw new Error(
+							throw new StepOutputError(
 								"The produced files do not match this step's input.",
 							);
 						if (custom) {
@@ -982,21 +1058,22 @@ export function processingRoutes({
 							files = [zipFiles(files)];
 						}
 						if (!matchesFiles(files, step.produces))
-							throw new Error(
+							throw new StepOutputError(
 								"The declared output does not match the files produced.",
 							);
 					} catch (error) {
-						const detail = custom
-							? "Check the script and its file contract."
-							: error instanceof Error
-								? error.message
-								: "";
-						throw new ProcessingError(
-							502,
-							"processing",
-							`Processing failed in ${step?.label ?? id}. ${detail}`.trim(),
-							id,
+						const { code, message } = exportStepFailure(
+							error,
+							"The processing step failed. Check the Scape server logs for details.",
 						);
+						throw new ProcessingError(502, "processing", message, id, {
+							...reportServerError(code, error, {
+								stage: "processing",
+								stepId: id,
+								stepIndex: index,
+							}),
+							stepIndex: index,
+						});
 					}
 				}
 				const { id, settings } = pipeline.destination;
@@ -1042,20 +1119,30 @@ export function processingRoutes({
 						"Content-Disposition": disposition(file.name),
 					});
 				} catch (error) {
-					const failure = error as { stdout?: string; stderr?: string };
-					console.error("Export delivery failed.", {
-						destination: id,
-						...(folder && { folder: join(folder.folder, ...folder.missing) }),
-						error: folder ? failure?.stderr?.trim() || error : error,
+					const failure = error as { stdout?: string };
+					const detail = folder
+						? {
+								code: "export-folder-write-failed",
+								message: serverFolderError(failure?.stdout?.trim()),
+							}
+						: custom
+							? exportStepFailure(
+									error,
+									"The delivery step failed. Check the Scape server logs for details.",
+								)
+							: {
+									code: "export-delivery-failed",
+									message: `Delivery failed in ${destination?.label ?? id}. Check the Scape server logs for details.`,
+								};
+					const stepIndex = pipeline.steps.length;
+					throw new ProcessingError(502, "destination", detail.message, id, {
+						...reportServerError(detail.code, error, {
+							stage: "destination",
+							stepId: id,
+							...(folder && { folder: join(folder.folder, ...folder.missing) }),
+						}),
+						stepIndex,
 					});
-					throw new ProcessingError(
-						502,
-						"destination",
-						folder
-							? serverFolderError(failure?.stdout?.trim())
-							: `Delivery failed in ${destination?.label ?? id}. Check the Scape server logs for details.`,
-						id,
-					);
 				}
 			} catch (error) {
 				if (error instanceof ProcessingError)
